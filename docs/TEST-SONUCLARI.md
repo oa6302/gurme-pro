@@ -13,6 +13,8 @@ Tarih: 17 Aralık 2026
 | Sayfa taraması, telefon genişliği, 6 ayrı hesap ve ziyaretçi | 341 açılışta hata veya yatay taşma yok |
 | İki sunucunun aynı anda ilk açılışı (PostgreSQL) | Tablolar bir kez kuruldu, iki sunucu da yanıt verdi |
 | Yedek alma ve boş veritabanına geri yükleme (PostgreSQL 16) | 139 tablonun satır sayıları aynı |
+| Aynı testlerin GitHub üzerinde çalışması | Geçti |
+| Android derlemesi (GitHub, örnek adresle) | APK ve AAB üretildi |
 | Bağımlılık güvenlik taraması (`npm audit`) | Bilinen açık yok |
 
 **Durumların anlamı**
@@ -34,7 +36,7 @@ Tarih: 17 Aralık 2026
 | Abonelik sınırları | Geçti |
 | Abonelik durunca verinin korunması | Geçti |
 | İleri tarihli sipariş | Geçti |
-| İşletmeye özel mobil uygulama yapılandırması | Geçti (proje üretildi, derlenmedi) |
+| İşletmeye özel mobil uygulama yapılandırması | Geçti (iki ayrı uygulama projesi üretildi) |
 | Mobil uygulamanın doğru mağazaya bağlanması | Yalnızca yapılandırma denetlendi, telefonda denenmedi |
 | Raporların ayrılması | Geçti |
 
@@ -141,7 +143,7 @@ Gerçek e-posta, SMS, tarayıcı ve Android bildirimi gönderilmedi.
 
 ## Bilinen eksiklikler
 
-1. **Android APK ve AAB derlenmedi.** Geliştirme ortamından Google'ın derleme sunucularına erişilemedi. Proje ve GitHub derleme dosyası hazırdır, ilk derlemede düzeltme gerekebilir.
+1. **Android uygulaması telefonda denenmedi.** GURME PRO İşletme için APK ve AAB, GitHub üzerinde örnek bir adresle hatasız derlendi. Gerçek site adresiyle yeniden derlenmeli, kamera, bildirim ve paylaşım gerçek telefonda sınanmalıdır. İşletmeye özel müşteri uygulamasının projesi üretildi, derlemesi çalıştırılmadı. AAB, imza anahtarı eklenene kadar Google Play'e yüklenemez.
 2. **Online kartla ödeme yok.** Kapıda nakit, kapıda kart ve havale vardır. Abonelik ödemesi de elle işlenir.
 3. **Instagram ve Facebook mesaj kutusu yok.** TikTok, YouTube, Pinterest, X ve LinkedIn'de yayını kullanıcı yapar. Reels video dosyası üretilmez; senaryo ve kapak hazırlanır.
 4. **Ticari ileti yönetim sistemi (İYS) bağlantısı yok.** İzinler kaydedilir, toplu ticari ileti göndermeden önce İYS yükümlülüğünüzü denetleyin.
