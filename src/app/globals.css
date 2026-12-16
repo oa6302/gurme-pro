@@ -1,0 +1,67 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/sofia-sans';
+@import '@fontsource-variable/sofia-sans-extra-condensed';
+
+@theme {
+  --font-sans: 'Sofia Sans Variable', system-ui, sans-serif;
+  --font-display: 'Sofia Sans Extra Condensed Variable', 'Arial Narrow', sans-serif;
+  --color-navy: #14264b; --color-navy-2: #1e3564; --color-navy-3: #0d1a36;
+  --color-red: #c8202f; --color-red-2: #a41724; --color-gold: #f5a11a; --color-gold-ink: #8a5200;
+  --color-ground: #f1f4f9; --color-line: #d8deea; --color-ink: #1c2436; --color-mute: #56607a;
+  --color-good: #1c7a4a; --color-good-bg: #e3f4ea; --color-warn-bg: #fff1d6; --color-bad-bg: #fde7e9; --color-info-bg: #e6ebf7;
+}
+@layer base {
+  * { border-color: var(--color-line); }
+  html { -webkit-text-size-adjust: 100%; scroll-padding-top: 6rem; }
+  body { font-family: var(--font-sans); color: var(--color-ink); background: #fff; font-size: 17px; line-height: 1.5; font-variant-numeric: tabular-nums; }
+  h1, h2, h3 { font-family: var(--font-display); font-weight: 800; line-height: 1.02; text-wrap: balance; color: var(--heading, var(--color-navy)); letter-spacing: -0.005em; }
+  h1 { font-size: clamp(2.2rem, 1.7rem + 2vw, 3rem); } h2 { font-size: 1.75rem; } h3 { font-size: 1.35rem; }
+  button, [role='button'], summary, label:has(input[type='checkbox']), label:has(input[type='radio']), select { cursor: pointer; }
+  :focus-visible { outline: 3px solid var(--color-gold); outline-offset: 2px; border-radius: 3px; }
+  a { text-underline-offset: 3px; }
+  [id] { scroll-margin-top: 6rem; } fieldset, .grid > * { min-width: 0; }
+}
+@layer components {
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: .5rem; min-height: 44px; padding: .45rem 1.1rem; border-radius: 6px; font-weight: 700; background: var(--btn, var(--color-red)); color: var(--btn-ink, #fff); transition: filter .12s, background .12s; text-align: center; line-height: 1.2; }
+  .btn:hover { filter: brightness(.9); } .btn:disabled { opacity: .55; cursor: not-allowed; }
+  .btn-2 { background: #fff; color: var(--heading, var(--color-navy)); box-shadow: inset 0 0 0 1.5px var(--heading, var(--color-navy)); } .btn-2:hover { filter: none; background: var(--color-ground); }
+  .btn-navy { background: var(--color-navy); color: #fff; }
+  .btn-sm { min-height: 36px; padding: .25rem .75rem; font-size: .95rem; }
+  .btn-text { color: var(--color-red); font-weight: 700; min-height: 36px; padding: .25rem .5rem; } .btn-text:hover { text-decoration: underline; }
+  .in { width: 100%; min-height: 46px; padding: .5rem .75rem; border: 1.5px solid #aeb8cc; border-radius: 6px; background: #fff; font-size: 1rem; color: var(--color-ink); }
+  .in:hover { border-color: var(--color-mute); } textarea.in { min-height: 110px; line-height: 1.5; } input[type='color'].in { padding: 4px; width: 64px; } .in:disabled { background: var(--color-ground); }
+  .lbl { display: block; font-weight: 600; margin-bottom: .25rem; } .hint { color: var(--color-mute); font-size: .93rem; margin-top: .25rem; }
+  .panel { background: #fff; border-radius: 10px; padding: 1.25rem; }
+  .tbl { width: 100%; border-collapse: collapse; } .tbl th { text-align: left; font-weight: 600; color: var(--color-mute); font-size: .93rem; padding: .5rem .75rem; border-bottom: 2px solid var(--color-line); white-space: nowrap; }
+  .tbl td { padding: .65rem .75rem; border-bottom: 1px solid var(--color-line); vertical-align: middle; } .tbl tr:last-child td { border-bottom: 0; } .tbl .r { text-align: right; } .tbl tbody tr:hover td { background: #f8fafd; }
+  .link { color: var(--brand-text, var(--color-red)); font-weight: 600; text-decoration: underline; } .link:hover { text-decoration-thickness: 2px; }
+  .prose-tr { max-width: 68ch; } .prose-tr h2 { margin: 1.6em 0 .35em; } .prose-tr p { margin: .6em 0; } .prose-tr ul { list-style: disc; padding-left: 1.3em; margin: .6em 0; }
+  .chk { width: 20px; height: 20px; accent-color: var(--btn, var(--color-red)); flex: none; }
+}
+
+/* Tente: mağazanın tepesindeki çizgili, dilimli gölgelik. Marka rengini alır. */
+.tente { height: 34px; --s: 30px; pointer-events: none; filter: drop-shadow(0 1.5px 1px rgb(13 26 54 / .3)); }
+.tente::before { content: ''; display: block; height: 100%; background: repeating-linear-gradient(90deg, var(--brand, #c8202f) 0 var(--s), #fff var(--s) calc(var(--s) * 2)); -webkit-mask: radial-gradient(circle at 50% calc(100% - var(--s) / 2), #000 calc(var(--s) / 2 - .5px), transparent calc(var(--s) / 2)) 0 0 / var(--s) 100%, linear-gradient(#000 0 0) top / 100% calc(100% - var(--s) / 2) no-repeat; mask: radial-gradient(circle at 50% calc(100% - var(--s) / 2), #000 calc(var(--s) / 2 - .5px), transparent calc(var(--s) / 2)) 0 0 / var(--s) 100%, linear-gradient(#000 0 0) top / 100% calc(100% - var(--s) / 2) no-repeat; }
+.tente-sm { height: 18px; --s: 16px; }
+
+/* Şarküteri fiyat etiketi */
+.etiket { display: inline-flex; align-items: stretch; background: #fff; color: var(--color-ink); border: 2px solid var(--brand, var(--color-red)); border-radius: 5px; font-family: var(--font-display); line-height: 1; overflow: hidden; }
+.etiket b { font-weight: 850; font-size: 1.75em; letter-spacing: -.01em; } .etiket sup { font-size: .95em; font-weight: 800; top: 0; vertical-align: .62em; margin-left: 1px; }
+.etiket .u { background: var(--brand, var(--color-red)); color: var(--brand-ink, #fff); padding: 0 .45em; display: flex; align-items: center; font-weight: 700; font-size: 1.02em; white-space: nowrap; }
+.etiket .p { padding: .2em .45em .26em; white-space: nowrap; }
+.etiket.ind { border-color: var(--brand2, var(--color-gold)); } .etiket.ind .u { background: var(--brand2, var(--color-gold)); color: var(--brand2-ink, var(--color-navy)); }
+
+.toaster:popover-open { display: flex; }
+.scroll-x { position: relative; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.no-bar { scrollbar-width: none; } .no-bar::-webkit-scrollbar { display: none; }
+@keyframes drop { from { transform: translateY(-100%); } } @keyframes toast { from { opacity: 0; transform: translateY(12px); } }
+@media (prefers-reduced-motion: no-preference) { .tente-in { animation: drop .5s cubic-bezier(.2, .8, .3, 1) both; } .toast { animation: toast .18s ease-out; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+/* Panelin koyu teması. Yan menü lacivert kalır; yüzeyler ve yazılar değişir. */
+.koyu { color-scheme: dark; --color-ground: #0c1424; --color-line: #2c3a58; --color-ink: #e8edf8; --color-mute: #a9b5cf; --color-good: #62d49a; --color-good-bg: #12382a; --color-warn-bg: #44330d; --color-bad-bg: #4a1a22; --color-info-bg: #1e2f55; --color-red-2: #ffb1b8; --color-gold-ink: #ffc766; --heading: #f2f5fc; --brand-text: #ff8b96; --surface: #16213a; --grid: #2c3a58; --axis: #5d6d92; --c1: #5b86e5; --c2: #c98500; --c3: #dd4f66; --c4: #1f9f8a; --c5: #a078d8; --r0: #1b2845; --r1: #24428a; --r2: #3558a5; --r3: #4a73c8; --r4: #7c9fe3; --r5: #bccff5; }
+.koyu .bg-white, .koyu .panel, .koyu .in, .koyu dialog, .koyu .btn-2, .koyu .etiket { background-color: var(--surface); } .koyu dialog { color: var(--color-ink); }
+.koyu .text-navy { color: #f2f5fc; } .koyu .text-red, .koyu .btn-text { color: #ff8b96; } .koyu .bg-gold, .koyu .bg-gold * { color: #14264b; } .koyu .in { border-color: #4a5a7d; } .koyu .border-navy { border-color: #9fb3de; } .koyu .in::placeholder { color: #8b98b5; }
+.koyu .btn-2:hover { background-color: #22304f; } .koyu .tbl tbody tr:hover td { background: #1b2845; } .koyu aside .bg-white { background-color: #2a4070; }
+@media print { .no-print { display: none !important; } body { font-size: 12pt; } .panel { padding: 0; break-inside: avoid; } .print-full { margin: 0 !important; padding: 0 !important; max-width: none !important; } }
+@supports (padding: env(safe-area-inset-bottom)) { .safe-b { padding-bottom: env(safe-area-inset-bottom); } }

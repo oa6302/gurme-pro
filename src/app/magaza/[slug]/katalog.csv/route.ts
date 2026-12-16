@@ -1,0 +1,7 @@
+import { store } from '@/server/web';
+import { withTenant } from '@/server/db';
+import { listProducts } from '@/server/catalog';
+import { dressProducts } from '@/server/campaigns';
+import { unitLabel } from '@/lib/domain';
+/** Meta Commerce ve Google Merchant'ın okuyabildiği ürün akışı. Adres katalog yöneticisine "planlı akış" olarak verilir; fiyat ve stok her okumada günceldir. */
+export async function GET(_: Request, { params }: { params: Promise<{ slug: string }> }) { const s = await store((await params).slug), ps = s.accepting ? await withTenant(s.id, async (t) => dressProducts(t, await listProducts(t, { branchId: s.branches[0].id, limit: 5000 }))) : [], e = (v: string) => `"${v.replace(/"/g, '""').replace(/\s+/g, ' ')}"`, P = (k: number) => `${(k / 100).toFixed(2)} TRY`; const rows = ps.filter((p) => p.image && p.price > 0).map((p) => [p.id, e(`${p.name} (${unitLabel(p.unit, p.unit_label)})`), e(p.description || p.name), p.ok ? 'in stock' : 'out of stock', 'new', P(p.was ?? p.price), p.was ? P(p.price) : '', `${s.origin}${s.base}/urun/${p.slug}`, `${s.origin}/medya/${s.id}/${p.image}?b=jpg`, e(s.name), e(p.category_name ?? '')].join(',')); return new Response(['id,title,description,availability,condition,price,sale_price,link,image_link,brand,product_type', ...rows].join('\n'), { headers: { 'content-type': 'text/csv; charset=utf-8', 'cache-control': 'public, max-age=600' } }); }

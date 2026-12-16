@@ -1,0 +1,8 @@
+import { Tabs } from '@/components/ui';
+import type { Ctx } from '@/server/web';
+export const StatTabs = ({ active, c }: { active: string; c: Ctx }) => <Tabs active={`/panel/istatistik${active}`} items={[['/panel/istatistik', 'Genel'], ['/panel/istatistik/urunler', 'Ürün ve kategori'], ['/panel/istatistik/karlilik', 'Kârlılık'], ...(c.perms.has('musteri') ? [['/panel/istatistik/musteriler', 'Müşteriler'] as [string, string]] : []), ['/panel/istatistik/tahmin', 'Tahmin'], ['/panel/istatistik/rapor', 'Günlük ve haftalık rapor']]} />;
+const D = /^\d{4}-\d\d-\d\d$/;
+import { addDays, today } from '@/lib/domain';
+export const range = (s: { bas?: string; son?: string }, days = 30) => { const to = D.test(s.son ?? '') && s.son! <= today() ? s.son! : today(), from = D.test(s.bas ?? '') && s.bas! <= to ? s.bas! : addDays(to, 1 - days); return { from, to }; };
+import { AutoSubmit } from '@/components/client';
+export const RangeForm = ({ from, to, cats, cat, children }: { from: string; to: string; cats?: { id: string; name: string }[]; cat?: string; children?: React.ReactNode }) => <AutoSubmit className="flex flex-wrap gap-2 mb-5 no-print"><input type="date" className="in !w-auto" name="bas" defaultValue={from} max={today()} aria-label="Başlangıç" /><input type="date" className="in !w-auto" name="son" defaultValue={to} max={today()} aria-label="Bitiş" />{cats && <select className="in !w-auto" name="kategori" defaultValue={cat ?? ''} aria-label="Kategori"><option value="">Tüm kategoriler</option>{cats.map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}</select>}{children}</AutoSubmit>;

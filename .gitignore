@@ -1,0 +1,14 @@
+node_modules/
+.next/
+.data/
+yedek/
+test-results/
+*.tsbuildinfo
+.env
+.env.local
+mobile/android/
+mobile/ios/
+mobile/cikti/
+mobile/capacitor.config.json
+*.google-services.json
+*.jks

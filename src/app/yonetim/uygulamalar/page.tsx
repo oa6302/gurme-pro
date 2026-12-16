@@ -1,0 +1,7 @@
+import { admin } from '@/server/web';
+import { withPlatform } from '@/server/db';
+import { ActionButton } from '@/components/client';
+import { Badge, Empty, Note, PageHead } from '@/components/ui';
+import { appApprove } from '../actions';
+export const metadata = { title: 'Mobil uygulamalar' };
+export default async function Page() { await admin(); const rows = await withPlatform((t) => t.q('select a.*, t.name, t.slug from app_configs a join tenants t on t.id=a.tenant_id order by a.approved_at is null desc, a.updated_at desc')); return <><PageHead title="Mobil uygulamalar" /><Note>Onaylı uygulama şu komutla derlenir: <b>node scripts/prepare.mjs --magaza magaza-adresi</b>. Ayrıntı: docs/MOBIL-UYGULAMA.md</Note><div className="panel !p-0 mt-5">{rows.length ? <ul className="divide-y">{rows.map((r) => <li key={r.tenant_id} className="px-4 py-3.5 flex flex-wrap gap-4 items-center"><img src={`/magaza/${r.slug}/icon/192`} alt="" className="size-14 rounded-xl" /><span className="flex-1 min-w-[220px]"><b>{r.app_name}</b> {r.approved_at ? <Badge tone="green">Onaylı</Badge> : <Badge tone="amber">Onay bekliyor</Badge>}<span className="block text-mute">{r.name}, {r.application_id}, {r.version_name} ({r.version_code})</span></span>{r.approved_at && <a className="btn btn-2 btn-sm" href={`/api/uygulama/${r.slug}`}>Yapılandırmayı indir</a>}<ActionButton action={appApprove} hidden={{ id: r.tenant_id }}>{r.approved_at ? 'Onayı kaldır' : 'Onayla'}</ActionButton></li>)}</ul> : <Empty title="Henüz uygulama isteyen işletme yok" />}</div></>; }

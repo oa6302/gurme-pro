@@ -1,0 +1,104 @@
+// Sunucu ve istemcinin paylaştığı saf iş kuralları: birimler, fiyat hesabı, biçimlendirme, renk erişilebilirliği.
+
+export const UNITS = {
+  adet: { label: 'adet', per: 1, step: 1, weighed: false }, kg: { label: 'kg', per: 1, step: 0.05, weighed: true },
+  gram: { label: '100 g', per: 100, step: 50, weighed: true }, litre: { label: 'litre', per: 1, step: 0.5, weighed: false },
+  ml: { label: '100 ml', per: 100, step: 50, weighed: false }, paket: { label: 'paket', per: 1, step: 1, weighed: false },
+  kutu: { label: 'kutu', per: 1, step: 1, weighed: false }, demet: { label: 'demet', per: 1, step: 1, weighed: false },
+  diger: { label: 'birim', per: 1, step: 1, weighed: false },
+} as const;
+export type Unit = keyof typeof UNITS;
+export const UNIT_NAMES: Record<Unit, string> = { adet: 'Adet', kg: 'Kilogram', gram: 'Gram (fiyat 100 g için)', litre: 'Litre', ml: 'Mililitre (fiyat 100 ml için)', paket: 'Paket', kutu: 'Kutu', demet: 'Demet', diger: 'Diğer' };
+export const unitLabel = (u: Unit, custom = '') => (u === 'diger' && custom ? custom : UNITS[u].label);
+
+/** Satır tutarı (kuruş). Miktar binde bir hassasiyetle tam sayıya çevrilir; kayan nokta hatası oluşmaz. */
+export function lineTotal(unitPrice: number, qty: number, unit: Unit): number {
+  const milli = Math.round(qty * 1000);
+  return Math.round((unitPrice * milli) / (1000 * UNITS[unit].per));
+}
+/** Miktar en az alt sınırda ve adımın katı mı? */
+export function qtyValid(qty: number, min: number, step: number): boolean {
+  if (!Number.isFinite(qty) || qty <= 0 || qty > 100000) return false;
+  const q = Math.round(qty * 1000), m = Math.round(min * 1000), s = Math.round(step * 1000);
+  return Math.abs(qty * 1000 - q) < 1e-6 && q >= m && (q - m) % s === 0;
+}
+const nf = new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 3 });
+export function fmtQty(qty: number, unit: Unit, custom = ''): string {
+  if (unit === 'kg' && qty < 1) return `${nf.format(Math.round(qty * 1000))} g`;
+  if ((unit === 'gram' || unit === 'ml') && qty >= 1000) return `${nf.format(qty / 1000)} ${unit === 'gram' ? 'kg' : 'litre'}`;
+  const l = { adet: 'adet', kg: 'kg', gram: 'g', litre: 'litre', ml: 'ml', paket: 'paket', kutu: 'kutu', demet: 'demet', diger: custom || 'birim' }[unit];
+  return `${nf.format(qty)} ${l}`;
+}
+const tl = new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY' });
+export const money = (k: number) => tl.format(k / 100);
+/** "1.249,90" veya "1249.9" → 124990 kuruş; geçersizse null */
+export function parseMoney(v: unknown): number | null {
+  let s = String(v ?? '').replace(/[₺\s]|TL/g, '');
+  if (!s) return null;
+  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
+  else if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '');
+  if (!/^\d+(\.\d{1,2})?$/.test(s)) return null;
+  const n = Math.round(Number(s) * 100);
+  return n <= 2_000_000_00 ? n : null;
+}
+export const moneyInput = (k: number | null | undefined) => (k == null ? '' : (k / 100).toFixed(2).replace('.', ','));
+export function parseQty(v: unknown): number | null {
+  const s = String(v ?? '').trim().replace(',', '.');
+  return /^\d+(\.\d{1,3})?$/.test(s) ? Number(s) : null;
+}
+
+const MAP: Record<string, string> = { ç: 'c', ğ: 'g', ı: 'i', ö: 'o', ş: 's', ü: 'u', â: 'a', î: 'i', û: 'u' };
+export const slugify = (s: string) => s.toLocaleLowerCase('tr-TR').replace(/[çğıöşüâîû]/g, (c) => MAP[c]).normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48).replace(/-+$/, '');
+
+// ── Tarih (Europe/Istanbul, sabit UTC+3) ──
+const dayFmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul', year: 'numeric', month: '2-digit', day: '2-digit' });
+export const today = (d = new Date()) => dayFmt.format(d);
+export const addDays = (day: string, n: number) => { const d = new Date(day + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+export const weekday = (day: string) => new Date(day + 'T12:00:00Z').getUTCDay() || 7;
+export const slotInstant = (day: string, hhmm: string) => new Date(`${day}T${hhmm}:00+03:00`);
+export const fmtDay = (day: string, o: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'long', weekday: 'long' }) => new Intl.DateTimeFormat('tr-TR', { ...o, timeZone: 'UTC' }).format(new Date(day + 'T12:00:00Z'));
+export const fmtTime = (d: Date | string) => new Intl.DateTimeFormat('tr-TR', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Istanbul' }).format(new Date(d));
+export const fmtDate = (d: Date | string) => new Intl.DateTimeFormat('tr-TR', { dateStyle: 'medium', timeZone: 'Europe/Istanbul' }).format(new Date(d));
+export const WEEKDAYS = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
+
+// ── Sipariş durumları ──
+export const STATUS: Record<string, { name: string; pickup?: string; next: string[]; tone: string }> = {
+  alindi: { name: 'Sipariş alındı', next: ['onaylandi', 'iptal'], tone: 'red' },
+  onaylandi: { name: 'Onaylandı', next: ['hazirlaniyor', 'iptal'], tone: 'amber' },
+  hazirlaniyor: { name: 'Hazırlanıyor', next: ['yolda', 'iptal'], tone: 'amber' },
+  yolda: { name: 'Teslimata çıktı', pickup: 'Teslim almaya hazır', next: ['tamamlandi', 'iptal'], tone: 'navy' },
+  tamamlandi: { name: 'Tamamlandı', next: ['iade'], tone: 'green' },
+  iptal: { name: 'İptal edildi', next: [], tone: 'gray' },
+  iade: { name: 'İade edildi', next: [], tone: 'gray' },
+};
+export const statusName = (s: string, method = 'delivery') => (method === 'pickup' && STATUS[s]?.pickup) || STATUS[s]?.name || s;
+export const PAY: Record<string, string> = { kapida_nakit: 'Kapıda nakit', kapida_kart: 'Kapıda kart', havale: 'Havale / EFT' };
+
+// ── Paket özellikleri ──
+export const FEATURES: { key: string; name: string; kind: 'limit' | 'flag' }[] = [
+  { key: 'urun', name: 'Ürün sayısı', kind: 'limit' }, { key: 'kullanici', name: 'Kullanıcı sayısı', kind: 'limit' },
+  { key: 'depolama_mb', name: 'Depolama (MB)', kind: 'limit' }, { key: 'sube', name: 'Şube sayısı', kind: 'limit' },
+  { key: 'kampanya', name: 'Kampanya yönetimi', kind: 'flag' }, { key: 'gelismis_rapor', name: 'Gelişmiş raporlar', kind: 'flag' },
+  { key: 'ozel_tasarim', name: 'Özel renk ve kapak', kind: 'flag' }, { key: 'marka_gizleme', name: 'Platform markasını gizleme', kind: 'flag' },
+  { key: 'alan_adi', name: 'Özel alan adı', kind: 'flag' }, { key: 'mobil_uygulama', name: 'Markaya özel Android uygulaması', kind: 'flag' },
+  { key: 'whatsapp', name: 'WhatsApp Business bağlantısı', kind: 'flag' }, { key: 'tekrar_siparis', name: 'Tekrarlayan sipariş', kind: 'flag' }, { key: 'sosyal', name: 'Sosyal medya içerik merkezi', kind: 'flag' }, { key: 'sosyal_zamanli', name: 'Zamanlanmış paylaşım', kind: 'flag' }, { key: 'yapay_zeka', name: 'Danışmana aylık soru sayısı', kind: 'limit' },
+  { key: 'oncelikli_destek', name: 'Öncelikli destek', kind: 'flag' },
+];
+
+// ── Renk ──
+export const PALETTES = [
+  { name: 'Tente', p: '#C8202F', s: '#F5A11A', h: '#14264B', b: '#C8202F' }, { name: 'Lacivert', p: '#14264B', s: '#F5A11A', h: '#14264B', b: '#C8202F' },
+  { name: 'Zeytin', p: '#4C5B23', s: '#E0A526', h: '#2B3514', b: '#4C5B23' }, { name: 'Vişne', p: '#7B1E3A', s: '#E9A23B', h: '#3D0F1E', b: '#7B1E3A' },
+  { name: 'Ege', p: '#0F6E84', s: '#F2B33D', h: '#0B3A47', b: '#0F6E84' }, { name: 'Bal', p: '#B86A00', s: '#14264B', h: '#4A2A00', b: '#9A5800' },
+];
+export const isHex = (v: unknown): v is string => typeof v === 'string' && /^#[0-9A-Fa-f]{6}$/.test(v);
+const lum = (h: string) => { const c = [1, 3, 5].map((i) => { const v = parseInt(h.slice(i, i + 2), 16) / 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+export const contrast = (a: string, b: string) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+export const inkOn = (bg: string) => (contrast(bg, '#FFFFFF') >= 4.5 || contrast(bg, '#FFFFFF') >= contrast(bg, '#14264B') ? '#FFFFFF' : '#14264B');
+/** Seçilen renk beyaz zeminde okunmuyorsa metin için koyulaştırılmış halini verir. */
+export function readable(h: string): string {
+  let c = h;
+  for (let i = 0; i < 20 && contrast(c, '#FFFFFF') < 4.5; i++) c = '#' + [1, 3, 5].map((k) => Math.round(parseInt(c.slice(k, k + 2), 16) * 0.9).toString(16).padStart(2, '0')).join('');
+  return c;
+}
+export const ARTS = ['peynir', 'zeytin', 'bal', 'sucuk', 'tereyag', 'yumurta', 'recel', 'zeytinyagi', 'ekmek', 'domates', 'ceviz', 'et', 'salca', 'cay', 'sut', 'bakliyat', 'baharat', 'sepet'];

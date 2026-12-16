@@ -1,0 +1,13 @@
+'use server';
+import { AppError } from '@/server/db';
+import { f, panelAct, type Ctx } from '@/server/web';
+import { saveImage } from '@/server/media';
+import { arriveJob, courierOf, C_STATE, deliverJob, failJob, planRoute, startJob } from '@/server/couriers';
+import { today } from '@/lib/domain';
+const me = async (c: Ctx, t: any) => { const k = await courierOf(t, c.user.id); if (!k) throw new AppError('Kurye kaydınız bulunamadı.'); return k; }, S = { whenSuspended: true };
+export const jobStart = panelAct('kurye', (c, fd) => c.tx(async (t) => { await startJob(t, c.tenantId, await me(c, t), f.s(fd, 'id')); return { message: 'Yola çıktığınız müşteriye bildirildi.' }; }), S);
+export const jobArrive = panelAct('kurye', (c, fd) => c.tx(async (t) => { await arriveJob(t, c.tenantId, await me(c, t), f.s(fd, 'id')); return { message: 'Adrese ulaştınız.' }; }), S);
+export const jobDone = panelAct('kurye', async (c, fd) => { const bad = await c.tx(async (t) => { const k = await me(c, t), x = f.file(fd, 'photo'); let m: string | null = null; if (x) { m = await saveImage(t, c.tenantId, c.ent, x, { max: 1280 }); await t.q('update media set private=true where id=$1', [m]); } return deliverJob(t, c.tenantId, k, f.s(fd, 'id'), { receiver: f.s(fd, 'receiver', 100), code: f.s(fd, 'code', 10), note: f.s(fd, 'note', 300), mediaId: m }); }); if (bad) throw new AppError(bad); return { message: 'Teslim edildi.' }; }, S);
+export const jobFail = panelAct('kurye', (c, fd) => c.tx(async (t) => { await failJob(t, c.tenantId, await me(c, t), f.s(fd, 'id'), f.s(fd, 'reason'), f.s(fd, 'note', 300)); return { message: 'Kaydedildi, mağazaya bildirildi.' }; }), S);
+export const myState = panelAct('kurye', (c, fd) => c.tx(async (t) => { const k = await me(c, t), s = f.s(fd, 'state'); if (!C_STATE[s]) throw new AppError('Durum seçin.'); await t.q('update couriers set state=$2 where id=$1', [k.id, s]); return { message: `Durumunuz: ${C_STATE[s]}.` }; }), S);
+export const myRoute = panelAct('kurye', (c) => c.tx(async (t) => { const r = await planRoute(t, c.tenantId, (await me(c, t)).id, today()); return { message: `${r.stops} durak sıralandı.` }; }), S);

@@ -1,0 +1,15 @@
+import { Cover } from '@/components/cover';
+import { coverSet } from '../../modul-actions';
+import { panel } from '@/server/web';
+import { ActionButton, ActionForm, Dialog } from '@/components/client';
+import { Badge, Check, Empty, Field, Input, PageHead, Select, Tabs } from '@/components/ui';
+import { Art } from '@/components/Art';
+import { categoryDelete, categorySave } from '../../actions';
+import { ARTS } from '@/lib/domain';
+export const metadata = { title: 'Kategoriler' };
+export default async function Page() {
+  const c = await panel('urun'), rows = await c.tx((t) => t.q(`select c.*, (select count(*)::int from products p where p.category_id=c.id and p.status<>'archived') as n from categories c order by position, name`)), roots = rows.filter((r) => !r.parent_id);
+  const F = (r?: any) => <ActionForm action={categorySave} hidden={{ id: r?.id }} submit="Kategoriyi kaydet" submitClass="btn mt-4" className="space-y-4"><Field label="Kategori adı"><Input name="name" required defaultValue={r?.name} /></Field><Field label="Üst kategori"><Select name="parent" defaultValue={r?.parent_id ?? ''} options={[['', 'Yok, ana kategori'], ...roots.filter((x) => x.id !== r?.id).map((x) => [x.id, x.name] as [string, string])]} /></Field><div className="grid grid-cols-2 gap-4"><Field label="Çizim"><Select name="art" defaultValue={r?.art ?? 'sepet'} options={ARTS.map((a) => [a, a[0].toUpperCase() + a.slice(1)] as [string, string])} /></Field><Field label="Sıra"><Input type="number" name="position" defaultValue={r?.position ?? rows.length} /></Field></div><Check name="active" label="Mağazada göster" defaultChecked={r?.active ?? true} /></ActionForm>;
+  return <><PageHead title="Kategoriler"><Dialog label="Kategori ekle" title="Yeni kategori">{F()}</Dialog></PageHead><Tabs active="/panel/urunler/kategoriler" items={[['/panel/urunler', 'Ürünler'], ['/panel/urunler/kategoriler', 'Kategoriler'], ['/panel/urunler/fotograflar', 'Fotoğraflar'], ['/panel/urunler/kutuphane', 'Ortak kütüphane']]} />
+    <div className="panel !p-0">{rows.length ? <ul className="divide-y">{roots.flatMap((r) => [r, ...rows.filter((x) => x.parent_id === r.id)]).map((r) => <li key={r.id} className={`flex items-center gap-3 px-4 py-2.5 ${r.parent_id ? 'pl-12' : ''}`}>{r.media_id ? <img src={`/medya/${c.tenantId}/${r.media_id}`} alt="" className="size-11 rounded-full object-cover" /> : <Art name={r.art} className="size-11" />}<span className="flex-1 font-bold">{r.name} <span className="text-mute font-normal">{r.n} ürün</span> {!r.active && <Badge>Gizli</Badge>}</span><Dialog label="Düzenle" title={r.name} className="btn btn-2 btn-sm"><div className="mb-4"><Cover action={coverSet} what="kategori" id={r.id} src={r.media_id ? `/medya/${c.tenantId}/${r.media_id}` : null} /></div>{F(r)}</Dialog><ActionButton className="btn-text" action={categoryDelete} hidden={{ id: r.id }} confirm={`${r.name} silinsin mi? Ürünleri kategorisiz kalır.`}>Sil</ActionButton></li>)}</ul> : <Empty title="Henüz kategori yok" text="Peynir, zeytin, şarküteri gibi kategoriler ekleyin." />}</div></>;
+}

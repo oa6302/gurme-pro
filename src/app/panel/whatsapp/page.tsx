@@ -1,0 +1,13 @@
+import Link from 'next/link';
+import { panel } from '@/server/web';
+import { account, localPhone, windowOpen } from '@/server/whatsapp';
+import { Badge, Card, Empty, Note, PageHead } from '@/components/ui';
+import { Live } from '@/components/store';
+import { fmtTime } from '@/lib/domain';
+export const metadata = { title: 'WhatsApp' };
+export default async function Page() {
+  const c = await panel('iletisim|ayar'), S = c.perms.has('ayar') && <Link className="btn btn-2" href="/panel/whatsapp/ayar">Bağlantı ayarları</Link>; if (!c.ent.whatsapp) return <><PageHead title="WhatsApp" /><div className="panel"><Empty title="WhatsApp Business bağlantısı Profesyonel pakette"><Link className="btn" href="/panel/abonelik">Paketleri incele</Link></Empty></div></>;
+  const x = await c.tx(async (t) => ({ a: await account(t), cs: c.perms.has('iletisim') ? await t.q(`select c.*, cu.name as cname, o.order_no, (select body from whatsapp_messages m where m.conversation_id=c.id order by created_at desc limit 1) as last, (select actor from whatsapp_messages m where m.conversation_id=c.id and not inbound and actor not in ('otomatik','otomatik yanıt') order by created_at desc limit 1) as by from whatsapp_conversations c left join customers cu on cu.id=c.customer_id left join orders o on o.id=c.order_id order by c.unread>0 desc, c.last_at desc limit 200`) : [] }));
+  return <><Live seconds={20} /><PageHead title="WhatsApp mesajları">{S}</PageHead>{x.a?.status !== 'bagli' && <div className="mb-5"><Note tone={x.a?.status === 'hata' ? 'red' : 'amber'}>{x.a ? x.a.status === 'hata' ? `Bağlantı hatası: ${x.a.last_error}` : 'Hesap bilgileri kaydedildi ama bağlantı henüz doğrulanmadı.' : 'WhatsApp Business hesabınız bağlı değil. Bağlanana kadar mesaj gelmez ve gönderilmez.'}</Note></div>}
+    <Card>{x.cs.length ? <ul className="divide-y">{x.cs.map((k) => <li key={k.id}><Link href={`/panel/whatsapp/${k.id}`} className="py-3 flex gap-3 hover:bg-ground -mx-2 px-2 rounded"><span className="flex-1 min-w-0"><b className="text-lg">{k.cname && k.cname !== 'Silinmiş müşteri' ? k.cname : k.name || localPhone(k.wa_id)}</b>{k.order_no && <span className="text-mute"> son sipariş #{k.order_no}</span>}<span className="block truncate text-mute">{k.last}</span><span className="block text-[.93rem] text-mute">{fmtTime(k.last_at)}{k.by && `, yanıtlayan ${k.by}`}</span></span>{k.unread > 0 ? <Badge tone="red">{k.unread} yeni</Badge> : !windowOpen(k) && <Badge>24 saat geçti</Badge>}</Link></li>)}</ul> : <Empty title="Henüz yazışma yok" text="Müşteriler bağlı numaranıza yazınca burada görünür." />}</Card></>;
+}

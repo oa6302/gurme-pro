@@ -1,0 +1,16 @@
+# Tek sunucuda çalıştırma: .env dosyasını doldurup "docker compose up -d"
+services:
+  db:
+    image: postgres:17
+    restart: always
+    environment: { POSTGRES_PASSWORD: '${DB_PASSWORD:?DB_PASSWORD tanımlayın}', POSTGRES_DB: gurme }
+    volumes: ['veri:/var/lib/postgresql/data']
+    healthcheck: { test: ['CMD', 'pg_isready', '-U', 'postgres'], interval: 5s, retries: 20 }
+  uygulama:
+    build: .
+    restart: always
+    env_file: .env
+    environment: { DATABASE_URL: 'postgres://postgres:${DB_PASSWORD}@db:5432/gurme', DATABASE_SSL: 'off' }
+    ports: ['127.0.0.1:3000:3000']
+    depends_on: { db: { condition: service_healthy } }
+volumes: { veri: {} }

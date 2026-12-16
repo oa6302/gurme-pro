@@ -1,0 +1,35 @@
+name: Android uygulaması
+# Elle çalıştırılır. APK denemek için, AAB Google Play'e yüklemek içindir. Çıktılar çalışmanın "Artifacts" bölümünde durur.
+on:
+  workflow_dispatch:
+    inputs:
+      hedef: { description: 'isletme (GURME PRO İşletme) ya da mağazanın kısa adı', required: true, default: isletme }
+jobs:
+  derle:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: mobile } }
+    env:
+      APP_URL: ${{ secrets.APP_URL }}
+      APP_BUILD_TOKEN: ${{ secrets.APP_BUILD_TOKEN }}
+      HEDEF: ${{ inputs.hedef }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - uses: android-actions/setup-android@v3
+      - run: npm ci
+      - name: İmza ve Firebase dosyaları
+        env: { KEYSTORE_B64: '${{ secrets.KEYSTORE_B64 }}', FIREBASE_JSON: '${{ secrets.GOOGLE_SERVICES_JSON }}' }
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/imza.jks"; echo "KEYSTORE_FILE=$RUNNER_TEMP/imza.jks" >> "$GITHUB_ENV"; fi
+          if [ -n "$FIREBASE_JSON" ]; then printf '%s' "$FIREBASE_JSON" > "ayar/$HEDEF.google-services.json"; fi
+      - name: Derle
+        env: { KEYSTORE_PASSWORD: '${{ secrets.KEYSTORE_PASSWORD }}', KEY_ALIAS: '${{ secrets.KEY_ALIAS }}', KEY_PASSWORD: '${{ secrets.KEY_PASSWORD }}' }
+        run: |
+          if [ "$HEDEF" = isletme ]; then A="--isletme"; else A="--magaza $HEDEF"; fi
+          node scripts/prepare.mjs $A --derle apk
+          node scripts/prepare.mjs $A --derle aab
+      - uses: actions/upload-artifact@v4
+        with: { name: 'android-${{ inputs.hedef }}', path: mobile/cikti/* }

@@ -1,0 +1,8 @@
+import type { Metadata } from 'next';
+import Link from 'next/link';
+import { ActionForm, Dialog } from '@/components/client';
+import { Field, Input, Note } from '@/components/ui';
+import { AuthShell } from './shell';
+import { forgot, login } from './actions';
+export const metadata: Metadata = { title: 'Giriş' };
+export default async function Page({ searchParams }: { searchParams: Promise<{ sonra?: string; durum?: string }> }) { const q = await searchParams; return <AuthShell title="Panele giriş" sub="İşletme ve platform yönetimi">{q.durum === 'uyelik-yok' && <div className="mb-4"><Note tone="amber">Bu hesap etkin bir işletmeye bağlı değil.</Note></div>}<ActionForm action={login} hidden={{ sonra: q.sonra }} submit="Giriş yap" submitClass="btn w-full mt-5" className="space-y-4"><Field label="E-posta"><Input type="email" name="email" autoComplete="username" required /></Field><Field label="Şifre"><Input type="password" name="password" autoComplete="current-password" required /></Field></ActionForm><div className="mt-4 flex justify-between flex-wrap gap-2"><Dialog label="Şifremi unuttum" title="Şifre yenileme" className="btn-text !px-0"><ActionForm action={forgot} submit="Bağlantı gönder" submitClass="btn mt-4"><Field label="E-posta"><Input type="email" name="email" required /></Field></ActionForm></Dialog><Link className="btn-text inline-flex items-center !px-0" href="/basvuru">Mağaza aç</Link></div>{process.env.GP_DEMO === '1' && <div className="mt-5"><Note>Deneme hesapları: a@deneme.local (işletme), yonetim@deneme.local (platform). Şifre: GurmeDeneme2026</Note></div>}</AuthShell>; }

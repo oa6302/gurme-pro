@@ -1,0 +1,13 @@
+import { admin } from '@/server/web';
+import { withPlatform } from '@/server/db';
+import { ActionButton, ActionForm, Dialog } from '@/components/client';
+import { Badge, Check, Field, Input, PageHead, Select } from '@/components/ui';
+import { Art } from '@/components/Art';
+import { templateDelete, templateItem } from '../actions';
+import { ARTS, UNIT_NAMES, type Unit } from '@/lib/domain';
+export const metadata = { title: 'Ürün kütüphanesi' };
+export default async function Page() {
+  await admin(); const rows = await withPlatform((t) => t.q('select x.*, (select count(*)::int from products p where p.template_id=x.id) as n from product_templates x order by category_name, name'));
+  const F = (r?: any) => <ActionForm action={templateItem} hidden={{ id: r?.id }} submit="Şablonu kaydet" submitClass="btn mt-4"><div className="grid sm:grid-cols-2 gap-4"><Field label="Ürün adı"><Input name="name" required defaultValue={r?.name} /></Field><Field label="Kategori"><Input name="category" required defaultValue={r?.category_name} /></Field><Field label="Birim"><Select name="unit" defaultValue={r?.unit ?? 'adet'} options={Object.entries(UNIT_NAMES)} /></Field><Field label="Çizim"><Select name="art" defaultValue={r?.art ?? 'sepet'} options={ARTS.map((a) => [a, a] as [string, string])} /></Field><Field label="Açıklama" className="sm:col-span-2" hint="Doğrulanmamış ürün iddiası yazmayın."><Input name="description" defaultValue={r?.description} /></Field></div><Check name="perishable" label="Çabuk bozulan" defaultChecked={r?.perishable ?? true} /><Check name="approved" label="Onaylı, işletmeler görebilir" defaultChecked={r?.approved ?? true} /></ActionForm>;
+  return <><PageHead title="Ortak ürün kütüphanesi" sub="İşletmeler bu listeden kopya alır. Fiyat bulunmaz; kopyadaki değişiklik buraya veya başka işletmeye yansımaz."><Dialog label="Şablon ekle" title="Yeni ürün şablonu">{F()}</Dialog></PageHead><div className="panel !p-0 scroll-x"><table className="tbl"><thead><tr><th>Ürün</th><th>Kategori</th><th>Birim</th><th className="r">Kullanım</th><th /></tr></thead><tbody>{rows.map((r) => <tr key={r.id}><td><span className="flex items-center gap-3 font-bold"><Art name={r.art} className="size-10" />{r.name} {!r.approved && <Badge tone="amber">Onaysız</Badge>}</span></td><td>{r.category_name}</td><td>{UNIT_NAMES[r.unit as Unit].split(' ')[0]}</td><td className="r">{r.n}</td><td className="r whitespace-nowrap"><Dialog label="Düzenle" title={r.name} className="btn-text">{F(r)}</Dialog><ActionButton className="btn-text" action={templateDelete} hidden={{ id: r.id }} confirm={`${r.name} şablonu silinsin mi? İşletmelerin ürünleri etkilenmez.`}>Sil</ActionButton></td></tr>)}</tbody></table></div></>;
+}

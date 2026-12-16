@@ -1,0 +1,41 @@
+'use server';
+import { after } from 'next/server';
+import { AppError, withPlatform } from '@/server/db';
+import { clientIp, closeStaffSession, f, openStaffSession, rateLimit, run, staffSession } from '@/server/web';
+import { assertPassword, checkTotp, hashPassword, seal, sha, unseal, verifyPassword } from '@/server/crypto';
+import { alertPlatform, startReset } from '@/server/notify';
+import { createTenant } from '@/server/tenants';
+const safe = (n: string, d: string) => (/^\/(panel|yonetim|bildirim)(\/|$|\?)/.test(n) ? n : d);
+export const login = async (fd: FormData) => run(async () => {
+  const email = f.s(fd, 'email', 150).toLowerCase(), ip = await clientIp();
+  try { await rateLimit(`personel:${email}`, 8, 15); await rateLimit(`personel-ip:${ip}`, 40, 15); } catch (e: any) { if (e.limited) await alertPlatform({ type: 'guvenlik', key: `giris:${sha(email + ip).slice(0, 12)}:${new Date().toISOString().slice(0, 13)}`, title: 'Çok sayıda hatalı giriş', body: 'Bir panel hesabı için kısa sürede çok fazla giriş denemesi yapıldı ve geçici olarak engellendi.', link: '/yonetim/kayitlar', priority: 1 }); throw e; }
+  const u = await withPlatform((t) => t.one('select * from users where email=$1', [email]));
+  if (!(await verifyPassword(String(fd.get('password') ?? ''), u?.password_hash))) throw new AppError('E-posta veya şifre hatalı.');
+  await withPlatform((t) => t.q('delete from rate_limits where key=$1', [sha(`personel:${email}`)]));
+  await openStaffSession(u!.id, !u!.totp_enabled); const next = safe(f.s(fd, 'sonra'), u!.is_platform_admin ? '/yonetim' : '/panel');
+  return { redirect: u!.totp_enabled ? `!/giris/dogrula?sonra=${encodeURIComponent(next)}` : `!${next}` };
+});
+export const verify2fa = async (fd: FormData) => run(async () => {
+  const s = await staffSession(); if (!s) throw new AppError('Yeniden giriş yapın.'); await rateLimit(`2fa:${s.id}`, 6, 15); const u = await withPlatform((t) => t.one('select totp_secret from users where id=$1', [s.id]));
+  if (!checkTotp(unseal(u!.totp_secret), f.s(fd, 'code', 10))) throw new AppError('Kod hatalı veya süresi geçmiş.'); await withPlatform((t) => t.q('update sessions set mfa_ok=true where token_hash=$1', [s.token_hash])); return { redirect: `!${safe(f.s(fd, 'sonra'), s.is_platform_admin ? '/yonetim' : '/panel')}` };
+});
+export const logout = async () => run(async () => { await closeStaffSession(); return { redirect: '!/giris' }; });
+export const forgot = async (fd: FormData) => run(async () => { const email = f.s(fd, 'email', 150).toLowerCase(); await rateLimit(`sifre:${email}`, 3, 60); const u = await withPlatform((t) => t.one('select id from users where email=$1', [email])); if (u) after((await startReset({ tenantId: null, subject: 'user', id: u.id, email })).send); return { message: 'Bu e-posta kayıtlıysa şifre yenileme bağlantısı gönderildi.' }; });
+export const reset = async (fd: FormData) => run(async () => {
+  const pw = String(fd.get('password') ?? ''); assertPassword(pw); const h = await hashPassword(pw);
+  await withPlatform(async (t) => { const k = await t.one(`update auth_tokens set used_at=now() where token_hash=$1 and subject='user' and used_at is null and expires_at>now() returning subject_id`, [sha(f.s(fd, 'token'))]); if (!k) throw new AppError('Bağlantının süresi dolmuş veya daha önce kullanılmış. Yeni bir bağlantı isteyin.'); await t.q('update users set password_hash=$2 where id=$1', [k.subject_id, h]); await t.q('delete from sessions where user_id=$1', [k.subject_id]); }); return { redirect: '/giris', message: 'Şifreniz kaydedildi. Giriş yapabilirsiniz.' };
+});
+// ── Hesap güvenliği (panel ve yönetim ortak) ──
+const me = async () => { const s = await staffSession(); if (!s || (s.totp_enabled && !s.mfa_ok)) throw new AppError('Oturumunuz kapanmış. Yeniden giriş yapın.'); return s; };
+export const confirmMe = async (fd: FormData) => run(async () => { const s = await me(); await rateLimit(`onay:${s.id}`, 6, 15); const u = await withPlatform((t) => t.one('select password_hash from users where id=$1', [s.id])); if (!(await verifyPassword(String(fd.get('password') ?? ''), u!.password_hash))) throw new AppError('Şifre hatalı.'); await withPlatform((t) => t.q('update sessions set confirmed_at=now() where token_hash=$1', [s.token_hash])); });
+export const changePassword = async (fd: FormData) => run(async () => { const s = await me(); await rateLimit(`sifre-degis:${s.id}`, 6, 15); const u = await withPlatform((t) => t.one('select password_hash from users where id=$1', [s.id])); if (!(await verifyPassword(String(fd.get('old') ?? ''), u!.password_hash))) throw new AppError('Mevcut şifreniz hatalı.'); const pw = String(fd.get('password') ?? ''); assertPassword(pw); const h = await hashPassword(pw); await withPlatform(async (t) => { await t.q('update users set password_hash=$2 where id=$1', [s.id, h]); await t.q('delete from sessions where user_id=$1 and token_hash<>$2', [s.id, s.token_hash]); }); return { message: 'Şifreniz değişti, diğer cihazlardaki oturumlar kapatıldı.' }; });
+export const enable2fa = async (fd: FormData) => run(async () => { const s = await me(), sec = f.s(fd, 'secret', 64); if (!/^[A-Z2-7]{32}$/.test(sec) || !checkTotp(sec, f.s(fd, 'code', 10))) throw new AppError('Kod hatalı. Uygulamadaki güncel kodu yazın.'); await withPlatform(async (t) => { await t.q('update users set totp_secret=$2, totp_enabled=true where id=$1', [s.id, seal(sec)]); await t.q('update sessions set mfa_ok=true where token_hash=$1', [s.token_hash]); await t.q('delete from sessions where user_id=$1 and token_hash<>$2', [s.id, s.token_hash]); }); return { message: 'İki adımlı doğrulama açıldı.' }; });
+export const disable2fa = async (fd: FormData) => run(async () => { const s = await me(); await rateLimit(`2fa-kapat:${s.id}`, 6, 15); const u = await withPlatform((t) => t.one('select password_hash from users where id=$1', [s.id])); if (!(await verifyPassword(String(fd.get('password') ?? ''), u!.password_hash))) throw new AppError('Şifreniz hatalı.'); await withPlatform((t) => t.q('update users set totp_secret=null, totp_enabled=false where id=$1', [s.id])); return { message: 'İki adımlı doğrulama kapatıldı.' }; });
+// ── Başvuru ──
+export const apply = async (fd: FormData) => run(async () => {
+  await rateLimit(`basvuru:${await clientIp()}`, 5, 60); if (!f.b(fd, 'kosul')) throw new AppError('Devam etmek için onay kutusunu işaretleyin.'); if (f.s(fd, 'web_sitesi')) throw new AppError('Başvuru alınamadı.');
+  const auto = (await withPlatform((t) => t.one('select auto_approve from platform_settings')))!.auto_approve, email = f.s(fd, 'email', 150).toLowerCase(), password = String(fd.get('password') ?? '');
+  const r = await createTenant({ name: f.s(fd, 'name', 80), slug: f.s(fd, 'slug', 48), sector: f.s(fd, 'sector', 60), phone: f.s(fd, 'phone', 30), planKey: f.s(fd, 'plan', 40), approve: auto, owner: { name: f.s(fd, 'owner', 100), email, password } }); await openStaffSession(r.userId, true); return { redirect: '!/panel' };
+});
+/** Bağlantıyı önizleyen uygulamalar tüketmesin diye giriş, düğmeye basılınca (POST) tamamlanır. */
+export const courierEnter = async (fd: FormData) => run(async () => { await rateLimit(`kurye:${await clientIp()}`, 20, 15); const k = await withPlatform((t) => t.one(`update auth_tokens set used_at=now() where token_hash=$1 and subject='kurye' and used_at is null and expires_at>now() returning subject_id`, [sha(f.s(fd, 'token'))])); if (!k) throw new AppError('Bağlantının süresi dolmuş veya kullanılmış. Mağazadan yeni bağlantı isteyin.'); await openStaffSession(k.subject_id, true); return { redirect: '!/kurye' }; });

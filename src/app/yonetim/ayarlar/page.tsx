@@ -1,0 +1,7 @@
+import { admin } from '@/server/web';
+import { withPlatform } from '@/server/db';
+import { ActionForm, ImageInput } from '@/components/client';
+import { Card, Check, Field, Input, PageHead } from '@/components/ui';
+import { settingsSave } from '../actions';
+export const metadata = { title: 'Ayarlar' };
+export default async function Page() { await admin(); const s = (await withPlatform((t) => t.one('select * from platform_settings')))!; return <><PageHead title="Platform ayarları" /><Card className="max-w-2xl"><ActionForm action={settingsSave} submit="Ayarları kaydet" submitClass="btn mt-4" className="space-y-4"><Field label="Platform adı"><Input name="name" required defaultValue={s.name} /></Field><div><span className="lbl">Platform logosu</span><ImageInput name="logo" current={s.logo_data} label="Logo seç" /></div><div className="grid sm:grid-cols-2 gap-4"><Field label="Destek e-postası"><Input type="email" name="email" defaultValue={s.support_email} /></Field><Field label="Destek telefonu"><Input name="phone" defaultValue={s.support_phone} /></Field><Field label="Abonelik ek süresi (gün)" hint="Süre dolduktan sonra mağazanın açık kalacağı gün"><Input type="number" name="grace" min={0} max={60} defaultValue={s.grace_days} /></Field></div><Check name="auto" label="Başvuruları kendiliğinden onayla" hint="Kapalıyken her yeni mağazayı siz onaylarsınız." defaultChecked={s.auto_approve} /></ActionForm></Card></>; }

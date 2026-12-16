@@ -1,0 +1,3 @@
+import sharp from 'sharp';
+const s = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192"><rect width="192" height="192" fill="#14264B"/>${[0,1,2,3,4,5].map(i=>`<path d="M${i*32} 0h32v52a16 16 0 0 1-32 0z" fill="${i%2?'#fff':'#C8202F'}"/>`).join('')}<path d="M44 150 112 96q26 5 36 34v20z" fill="#FFE39A"/><path d="M44 142h104v28H44z" fill="#F5A11A"/><ellipse cx="72" cy="157" rx="8" ry="6" fill="#C97F0A"/><ellipse cx="116" cy="154" rx="10" ry="7" fill="#C97F0A"/></svg>`;
+for (const n of [192,512]) await sharp(Buffer.from(s),{density:300}).resize(n,n).png().toFile(`public/icon-${n}.png`);

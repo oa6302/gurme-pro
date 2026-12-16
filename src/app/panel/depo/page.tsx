@@ -1,0 +1,19 @@
+import Link from 'next/link';
+import { panel } from '@/server/web';
+import { dashboard, flowSeries, movements, MOVES } from '@/server/warehouse';
+import { qtyByUnit } from '@/server/analytics';
+import { Card, Empty, PageHead, Stat } from '@/components/ui';
+import { Flow } from '@/components/charts';
+import { Actions, DepoTabs, go, houses } from './common';
+import { addDays, fmtDay, fmtQty, fmtTime, money, today } from '@/lib/domain';
+export const metadata = { title: 'Depo yönetimi' };
+const K: Record<string, [string, string]> = { tukendi: ['Tükendi', '/panel/depo/stok?f=tukendi'], kritik: ['Azaldı', '/panel/depo/stok?f=kritik'], skt_gecti: ['Tarihi geçti', '/panel/depo/skt'], skt_yakin: ['Tarihi yaklaşıyor', '/panel/depo/skt'], transfer_gecikti: ['Transfer gecikti', '/panel/depo/transfer'], satinalma_gecikti: ['Satın alma gecikti', '/panel/depo/satinalma'] };
+export default async function Page() {
+  const c = await panel('stok|satinalma|depo_onay'); if (!c.perms.has('stok') && !c.perms.has('depo_onay')) go('/panel/depo/satinalma');
+  const ws = await houses(c), ids = ws.map((w) => w.id), d = today();
+  const x = await c.tx(async (t) => ({ s: await dashboard(t, ids), al: await t.q(`select * from stock_alerts where resolved_at is null and (warehouse_id is null or warehouse_id=any($1::uuid[])) order by case kind when 'skt_gecti' then 0 when 'tukendi' then 1 else 2 end, opened_at desc limit 12`, [ids]), mv: await movements(t, ids, { from: addDays(d, -30), to: d, limit: 8 }), fl: await flowSeries(t, ids, addDays(d, -13), d) })), a = x.s.alerts;
+  return <><PageHead title="Depo yönetimi"><Actions c={c} /></PageHead><DepoTabs c={c} active="" />
+    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3"><Stat label="Etkin depo" value={x.s.warehouses} href={c.perms.has('depo_onay') ? '/panel/depo/depolar' : undefined} /><Stat label="Stoktaki ürün çeşidi" value={x.s.kinds} note={qtyByUnit(x.s.units)} /><Stat label="Azalan ürün" value={a.kritik ?? 0} tone={a.kritik ? 'bad' : undefined} href="/panel/depo/stok?f=kritik" /><Stat label="Tükenen ürün" value={a.tukendi ?? 0} tone={a.tukendi ? 'bad' : undefined} href="/panel/depo/stok?f=tukendi" /><Stat label="Son kullanması yaklaşan" value={a.skt_yakin ?? 0} href="/panel/depo/skt" /><Stat label="Son kullanması geçen" value={a.skt_gecti ?? 0} tone={a.skt_gecti ? 'bad' : undefined} href="/panel/depo/skt" /><Stat label="Bugünkü hareket" value={`${x.s.ins} giriş, ${x.s.outs} çıkış`} href="/panel/depo/hareketler" />{c.perms.has('maliyet') && <Stat label="Stoğun alış değeri" value={money(Math.round(x.s.value.value))} note={x.s.value.missing ? `${x.s.value.missing} partinin alış fiyatı girilmediği için katılmadı` : 'Tüm partiler dahil'} />}</div>
+    <div className="grid xl:grid-cols-2 gap-6 mt-6 items-start"><Card title="Uyarılar">{x.al.length ? <ul className="divide-y">{x.al.map((r) => <li key={r.id} className="py-2.5 flex gap-3 justify-between"><span>{r.text}</span><Link className="link whitespace-nowrap" href={K[r.kind][1]}>{K[r.kind][0]}</Link></li>)}</ul> : <Empty title="Uyarı yok" text="Azalan stok ve yaklaşan tarihler burada görünür." />}</Card>
+      <div className="space-y-6"><Card title="Son 14 günün hareketleri"><Flow unit="işlem sayısı" rows={x.fl.map((r) => ({ key: r.d, label: fmtDay(r.d, { day: 'numeric', month: 'short' }), ins: r.ins, outs: r.outs }))} /></Card><Card title="Son işlemler" aside={<Link className="link" href="/panel/depo/hareketler">Tümü</Link>}><ul className="divide-y">{x.mv.map((m) => <li key={m.id} className="py-2 flex justify-between gap-3"><span><b>{m.name}</b>{m.variant && `, ${m.variant}`}<span className="block text-mute text-[.95rem]">{MOVES[m.kind]}, {m.warehouse}, {m.actor}, {fmtTime(m.created_at)}</span></span><b className={m.delta > 0 ? 'text-good' : ''}>{m.delta > 0 ? '+' : '−'}{fmtQty(Math.abs(m.delta), m.unit, m.unit_label)}</b></li>)}</ul></Card></div></div></>;
+}

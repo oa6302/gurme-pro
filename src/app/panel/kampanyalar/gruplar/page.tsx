@@ -1,0 +1,14 @@
+import { panel } from '@/server/web';
+import { GROUP_KINDS, groupCustomers } from '@/server/campaigns';
+import { ActionButton, ActionForm } from '@/components/client';
+import { Card, Field, Input, Note, PageHead, Select } from '@/components/ui';
+import { groupDelete, groupSave, marginSave } from '../../actions';
+import { Locked, Nav } from '../parts';
+import { money } from '@/lib/domain';
+export const metadata = { title: 'Müşteri grupları' };
+export default async function Page() {
+  const c = await panel('kampanya'); if (!c.ent.kampanya) return <Locked />;
+  const x = await c.tx(async (t) => { const gs = await t.q('select * from campaign_customer_groups order by created_at'), n: Record<string, number> = {}; for (const g of gs) n[g.id] = (await groupCustomers(t, g.id)).length; return { gs, n, m: (await t.one('select min_margin from tenant_settings'))!.min_margin }; });
+  return <><PageHead title="Müşteri grupları" /><Nav a="/gruplar" /><div className="grid xl:grid-cols-2 gap-6 items-start"><Card title="Gruplar"><ul className="divide-y">{x.gs.map((g) => <li key={g.id} className="py-3 flex gap-3 items-center"><span className="flex-1"><b>{g.name}</b><span className="block text-mute">{g.kind === 'yeni' ? 'Hiç siparişi olmayan üyeler' : g.kind === 'duzenli' ? `Son ${g.days} günde en az ${g.param} sipariş` : g.kind === 'uyuyan' ? `${g.days} gündür sipariş vermeyenler` : `Son ${g.days} günde ${money(g.param)} ve üzeri`}</span><span className="block text-[.95rem]">Kampanya izni olan {x.n[g.id]} üye</span></span><ActionButton className="btn-text" action={groupDelete} hidden={{ id: g.id }} confirm="Grup silinsin mi?">Sil</ActionButton></li>)}</ul><div className="mt-3"><Note>Gruplar sipariş geçmişinden anlık hesaplanır. Gruba özel indirim yalnızca giriş yapan üyeye uygulanır; ileti yalnızca pazarlama izni verenlere gider.</Note></div></Card>
+    <div className="space-y-6"><Card title="Yeni grup"><ActionForm action={groupSave} reset submit="Grubu oluştur" submitClass="btn mt-4"><div className="grid sm:grid-cols-2 gap-4"><Field label="Grup adı"><Input name="name" required /></Field><Field label="Ölçüt"><Select name="kind" options={Object.entries(GROUP_KINDS)} /></Field><Field label="Sipariş sayısı veya tutar (₺)" hint="İlk iki ölçütte boş bırakılabilir"><Input name="param" /></Field><Field label="Kaç günlük geçmiş"><Input name="days" type="number" min={1} max={730} defaultValue={90} required /></Field></div></ActionForm></Card>{c.perms.has('maliyet') && <Card title="En düşük kâr marjı"><ActionForm action={marginSave} submit="Kaydet" submitClass="btn" className="flex gap-3 items-end"><Field label="Brüt marj (%)"><Input name="margin" type="number" min={0} max={90} defaultValue={x.m} /></Field></ActionForm><p className="hint">Kampanya önerileri bu sınırın altına inmez. Sizin girdiğiniz indirimler bu sınırı aşarsa uyarı görürsünüz.</p></Card>}</div></div></>;
+}

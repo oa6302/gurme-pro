@@ -1,0 +1,16 @@
+import Link from 'next/link';
+import type { Ctx } from '@/server/web';
+import { listProducts } from '@/server/catalog';
+import { phase } from '@/server/campaigns';
+import { Badge, Empty, PageHead, Tabs } from '@/components/ui';
+import type { Kind } from '@/lib/campaign-engine';
+import { fmtDay, fmtQty, money, today, UNITS, WEEKDAYS, type Unit } from '@/lib/domain';
+export const Nav = ({ a }: { a: string }) => <Tabs active={`/panel/kampanyalar${a}`} items={[['/panel/kampanyalar', 'Kampanyalar'], ['/panel/kampanyalar/kuponlar', 'Kuponlar'], ['/panel/kampanyalar/takvim', 'Takvim'], ['/panel/kampanyalar/gruplar', 'Müşteri grupları'], ['/panel/kampanyalar/iletiler', 'İletiler ve duyurular']]} />;
+export const Locked = () => <><PageHead title="İndirim ve kampanyalar" /><div className="panel"><Empty title="Kampanya yönetimi Profesyonel pakette" text="Zamanlı indirim, paket, kupon ve müşteri gruplarına özel kampanya bu bölümden yönetilir. Ürünlere indirimli fiyat vermek her pakette vardır."><Link className="btn" href="/panel/abonelik">Paketleri incele</Link></Empty></div></>;
+export const PH: Record<string, [string, string]> = { aktif: ['Yayında', 'green'], yaklasan: ['Başlayacak', 'navy'], duraklatildi: ['Duraklatıldı', 'amber'], onay_bekliyor: ['Kararınızı bekliyor', 'red'], bitti: ['Sona erdi', 'gray'] };
+export const Phase = ({ c }: { c: any }) => { const p = PH[phase(c)]; return <Badge tone={p[1]}>{p[0]}</Badge>; };
+export const what = (c: any): string => { const d = c.discount_type === 'percent' ? `%${c.value}` : money(c.value), k = c.kind as Kind; return k === 'teslimat' ? `Ücretsiz teslimat${c.min_cart ? `, ${money(c.min_cart)} üzeri` : ''}` : k === 'xaly' ? `${c.buy_qty} alana ${c.get_qty} ürün ${c.value === 100 ? 'hediye' : `%${c.value} indirimli`}` : `${c.discount_type === 'price' ? `${d} ${k === 'birlikte' ? 'paket fiyatı' : 'kampanya fiyatı'}` : `${d} indirim`}${c.min_cart ? `, ${money(c.min_cart)} üzeri` : ''}`; };
+const D = (x: any) => fmtDay(today(new Date(x)), { day: 'numeric', month: 'short' });
+export const when = (c: any) => { const w = c.windows[0]; return [c.ends_at ? `${D(c.starts_at)} – ${D(c.ends_at)}` : `${D(c.starts_at)} tarihinden beri`, w && w.days.length < 7 && w.days.map((d: number) => WEEKDAYS[d - 1]).join(', '), w && (w.from !== '00:00' || w.to !== '24:00') && `${w.from}–${w.to}`].filter(Boolean).join(', '); };
+export const qtyLeft = (c: any) => (c.stock_qty == null ? '' : `${fmtQty(Math.round(c.stock_sold * 100) / 100, 'adet', '')} / ${fmtQty(c.stock_qty, 'adet', '')} kullanıldı`);
+export const pickData = (c: Ctx) => c.tx(async (t) => ({ products: (await listProducts(t, { branchId: c.branchId ?? (await t.one('select id from branches where is_main'))!.id, limit: 500 })).map((p) => ({ id: p.id, name: p.name, category_id: p.category_id, unit_label: p.unit_label || UNITS[p.unit as Unit].label, price: money(p.price), out: !p.ok, piece: !UNITS[p.unit as Unit].weighed })), categories: await t.q('select id, name from categories order by position'), groups: await t.q('select id, name from campaign_customer_groups order by name') })) as Promise<{ products: any[]; categories: any[]; groups: any[] }>;

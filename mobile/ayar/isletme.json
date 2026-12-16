@@ -1,0 +1,11 @@
+{
+  "tur": "isletme",
+  "appName": "GURME PRO İşletme",
+  "applicationId": "com.gurmepro.isletme",
+  "versionName": "1.0.0",
+  "versionCode": 1,
+  "splashColor": "#14264B",
+  "primaryColor": "#C8202F",
+  "storeUrl": "https://ALAN-ADINIZ/panel",
+  "iconFile": "../public/icon-512.png"
+}

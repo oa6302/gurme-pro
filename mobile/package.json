@@ -1,0 +1,22 @@
+{
+  "name": "gurme-pro-mobil",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "hazirla": "node scripts/prepare.mjs",
+    "apk": "node scripts/prepare.mjs --derle apk",
+    "aab": "node scripts/prepare.mjs --derle aab"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/app": "^9.0.2",
+    "@capacitor/cli": "^9.2.0",
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/filesystem": "^9.0.0",
+    "@capacitor/ios": "^9.2.0",
+    "@capacitor/push-notifications": "^9.0.2",
+    "@capacitor/share": "^9.0.0",
+    "sharp": "^0.35.6"
+  }
+}

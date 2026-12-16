@@ -1,0 +1,7 @@
+import Link from 'next/link';
+import { admin } from '@/server/web';
+import { withPlatform } from '@/server/db';
+import { Badge, Empty, PageHead } from '@/components/ui';
+import { fmtTime } from '@/lib/domain';
+export const metadata = { title: 'Destek' };
+export default async function Page() { await admin(); const rows = await withPlatform((t) => t.q(`select k.*, t.name, coalesce(o.value,f.value,0) as vip from support_tickets k join tenants t on t.id=k.tenant_id join subscriptions s on s.tenant_id=t.id left join subscription_features f on f.plan_id=s.plan_id and f.key='oncelikli_destek' left join tenant_limit_overrides o on o.tenant_id=t.id and o.key='oncelikli_destek' order by k.status='acik' desc, vip desc, k.updated_at desc limit 200`)); return <><PageHead title="Destek talepleri" /><div className="panel !p-0">{rows.length ? <ul className="divide-y">{rows.map((r) => <li key={r.id}><Link href={`/yonetim/destek/${r.id}`} className="flex flex-wrap gap-3 items-center px-4 py-3.5 hover:bg-ground"><span className="flex-1 min-w-[220px]"><b>{r.subject}</b><span className="block text-mute">{r.name}, {fmtTime(r.updated_at)}</span></span>{!!r.vip && <Badge tone="navy">Öncelikli</Badge>}<Badge tone={r.status === 'acik' ? 'amber' : 'gray'}>{{ acik: 'Yanıt bekliyor', yanitlandi: 'Yanıtlandı', kapali: 'Kapandı' }[r.status as string]}</Badge></Link></li>)}</ul> : <Empty title="Destek talebi yok" />}</div></>; }

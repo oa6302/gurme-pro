@@ -1,0 +1,13 @@
+// Veritabanının tam yedeği (fotoğraflar dahil). Kullanım: npm run backup   Geri yükleme: npm run restore -- dosya
+import { spawnSync } from 'node:child_process'; import fs from 'node:fs'; import path from 'node:path'; import pg from 'pg';
+try { process.loadEnvFile('.env'); } catch { /* ortamdan okunur */ }
+const url = process.env.DATABASE_URL; if (!url) { console.error('DATABASE_URL tanımlı değil. Deneme verisinin yedeği için .data klasörünü kopyalayın.'); process.exit(1); }
+const dir = process.env.BACKUP_DIR ?? 'yedek', keep = Number(process.env.BACKUP_KEEP ?? 14); fs.mkdirSync(dir, { recursive: true }); const f = path.join(dir, `gurme-${new Date().toISOString().replace(/[:T]/g, '-').slice(0, 16)}.dump`);
+const u = new URL(url), local = /^(localhost|127\.0\.0\.1)$/.test(u.hostname) || process.env.DATABASE_SSL === 'off', c = new pg.Client({ connectionString: url, ssl: local ? undefined : { rejectUnauthorized: process.env.DATABASE_SSL !== 'allow-self-signed' } });
+// Tablolar satır düzeyinde korumalı. Yedek, her satırı görebilen gp_platform rolüyle alınır; tek bir tabloda bile bu garanti yoksa eksik yedek üretmek yerine durulur.
+await c.connect(); const eksik = (await c.query(`select c.relname from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relkind in ('r','p') and not (has_table_privilege('gp_platform', c.oid, 'select') and (not c.relrowsecurity or exists (select 1 from pg_policies p where p.schemaname='public' and p.tablename=c.relname and 'gp_platform'=any(p.roles) and p.cmd in ('ALL','SELECT') and p.qual='true')))`)).rows.map((x) => x.relname); await c.end();
+if (eksik.length) { console.error('Yedek alınmadı, şu tablolar tam okunamıyor:', eksik.join(', '), '\nÖnce "npm run migrate" çalıştırın.'); process.exit(1); }
+// Adres komut satırına yazılmaz; süreç listesinde şifre görünmez.
+const r = spawnSync('pg_dump', ['--format=custom', '--no-owner', '--role=gp_platform', '--enable-row-security', '--file', f], { stdio: 'inherit', env: { ...process.env, PGHOST: u.hostname, PGPORT: u.port || '5432', PGUSER: decodeURIComponent(u.username), PGPASSWORD: decodeURIComponent(u.password), PGDATABASE: u.pathname.slice(1) } });
+if (r.error || r.status) { fs.rmSync(f, { force: true }); console.error(r.error?.code === 'ENOENT' ? 'pg_dump bulunamadı. PostgreSQL istemci araçlarını kurun.' : 'Yedek alınamadı.'); process.exit(1); }
+console.log('Yedek alındı:', f, `${(fs.statSync(f).size / 1048576).toFixed(1)} MB`); for (const x of fs.readdirSync(dir).filter((n) => /^gurme-.*\.dump$/.test(n)).sort().slice(0, -keep)) fs.rmSync(path.join(dir, x));
