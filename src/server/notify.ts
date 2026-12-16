@@ -2,7 +2,7 @@
 // sipariş geri alındıysa bildirimi de yoktur. Dış gönderimler yalnızca kuyruğa girer; sipariş e-posta sunucusunu beklemez (bkz. dispatch.ts).
 import { createHmac } from 'node:crypto';
 import { AppError, withPlatform, type Tx } from './db';
-import { newToken, safeEqual, sha } from './crypto';
+import { newToken, appSecret, safeEqual, sha } from './crypto';
 import { channelReady, providerFor, type Channel } from './channels';
 import { fmtDay, money, statusName } from '@/lib/domain';
 
@@ -147,8 +147,7 @@ export async function emitCustomer(t: Tx, tenantId: string, customerId: string, 
   return write(t, { tenantId, audience: 'musteri', customerId, type: e.kind, key: e.key, priority: k.priority, title: e.title, body: e.body, link: e.link.startsWith('/magaza/') ? e.link : `/magaza/${c.slug}${e.link}` },
     { email: c.notify?.eposta !== false ? { to: c.email, body: e.body + tail } : null, push: c.notify?.push !== false ? { body: e.body } : null, wa: (k.pazarlama ? c.wa_marketing : e.kind === 'tekrar') && c.phone ? await (await import('./whatsapp')).waTarget(t, tenantId, k.pazarlama ? 'kampanya' : e.kind, c.phone) : null, marketing: !!k.pazarlama, expiresHours: 48 });
 }
-const unsubKeySecret = () => process.env.APP_SECRET ?? 'yalnizca-yerel-gelistirme';
-export const unsubscribeKey = (tenantId: string, customerId: string) => createHmac('sha256', unsubKeySecret()).update(`izin:${tenantId}:${customerId}`).digest('base64url');
+export const unsubscribeKey = (tenantId: string, customerId: string) => createHmac('sha256', appSecret()).update(`izin:${tenantId}:${customerId}`).digest('base64url');
 export const unsubscribeValid = (tenantId: string, customerId: string, key: string) => safeEqual(unsubscribeKey(tenantId, customerId), key);
 export async function setMarketing(t: Tx, tenantId: string, customerId: string, granted: boolean, source: string) {
   const r = await t.one('update customers set marketing_ok=$2 where id=$1 and marketing_ok is distinct from $2 returning id', [customerId, granted]);

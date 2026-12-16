@@ -22,11 +22,13 @@ export const sha = (v: string) => createHash('sha256').update(v).digest('hex');
 export const safeEqual = (a: string, b: string) => timingSafeEqual(Buffer.from(sha(a)), Buffer.from(sha(b)));
 
 // ── İki adımlı doğrulama (TOTP, RFC 6238). Gizli anahtar veritabanında AES-256-GCM ile şifreli durur. ──
-const secretKey = () => {
+/** Canlıda APP_SECRET yoksa herkesin bildiği bir anahtara düşmek yerine durur. */
+export const appSecret = () => {
   const s = process.env.APP_SECRET;
   if (!s && process.env.NODE_ENV === 'production' && process.env.GP_DEMO !== '1') throw new Error('APP_SECRET tanımlı değil.');
-  return createHash('sha256').update(s ?? 'yalnizca-yerel-gelistirme').digest();
+  return s ?? 'yalnizca-yerel-gelistirme';
 };
+const secretKey = () => createHash('sha256').update(appSecret()).digest();
 export function seal(v: string) { const iv = randomBytes(12), c = createCipheriv('aes-256-gcm', secretKey(), iv); const d = Buffer.concat([c.update(v, 'utf8'), c.final()]); return Buffer.concat([iv, c.getAuthTag(), d]).toString('base64'); }
 export function unseal(v: string) { const b = Buffer.from(v, 'base64'), d = createDecipheriv('aes-256-gcm', secretKey(), b.subarray(0, 12)); d.setAuthTag(b.subarray(12, 28)); return Buffer.concat([d.update(b.subarray(28)), d.final()]).toString('utf8'); }
 const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
