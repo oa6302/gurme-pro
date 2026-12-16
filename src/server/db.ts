@@ -3,6 +3,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import fs from 'node:fs';
 import path from 'node:path';
+import { onVercel } from '@/lib/setup';
 
 export interface Tx {
   q<T = Record<string, any>>(sql: string, params?: unknown[]): Promise<T[]>;
@@ -22,7 +23,7 @@ async function open(): Promise<Driver> {
     const pg = (await import('pg')).default;
     pg.types.setTypeParser(DATE, (v: string) => v);
     const pool = new pg.Pool({
-      connectionString: url, max: Number(process.env.DB_POOL ?? 10),
+      connectionString: url, max: Number(process.env.DB_POOL || (process.env.VERCEL ? 3 : 10)),
       ssl: process.env.DATABASE_SSL === 'off' || /localhost|127\.0\.0\.1/.test(url) ? undefined : { rejectUnauthorized: process.env.DATABASE_SSL !== 'allow-self-signed', ca: process.env.DATABASE_CA },
     });
     pool.on('error', (e) => console.error('[db] boşta bağlantı hatası', e.message));
@@ -58,7 +59,7 @@ async function open(): Promise<Driver> {
 
 const g = globalThis as unknown as { __gpdb?: Promise<Driver> };
 export const driver = () => (g.__gpdb ??= open().then(async (d) => {
-  if (d.kind === 'pglite' || process.env.AUTO_MIGRATE === '1') await migrate(d);
+  if (d.kind === 'pglite' || process.env.AUTO_MIGRATE === '1' || (onVercel() && process.env.AUTO_MIGRATE !== '0')) await migrate(d);
   return d;
 }).catch((e) => { g.__gpdb = undefined; throw e; }));
 

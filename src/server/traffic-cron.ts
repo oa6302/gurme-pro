@@ -1,9 +1,10 @@
 // Sık zamanlayıcısı olmayan barındırmada (ör. Vercel ücretsiz plan) kısa aralıklı işler site trafiğiyle tetiklenir. TRAFFIC_CRON=1 ile açılır.
 import { after } from 'next/server';
+import { onVercel } from '@/lib/setup';
 import { withPlatform } from './db';
 let seen = 0;
 export function trafficTick() {
-  if (process.env.TRAFFIC_CRON !== '1' || Date.now() - seen < 60_000) return; seen = Date.now();
+  if (!(process.env.TRAFFIC_CRON === '1' || (onVercel() && process.env.TRAFFIC_CRON !== '0')) || Date.now() - seen < 60_000) return; seen = Date.now();
   after(async () => {
     try {
       // Aynı anda açık birçok sunucu kopyasından yalnızca biri çalıştırır.
