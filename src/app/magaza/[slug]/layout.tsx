@@ -5,6 +5,7 @@ import { withTenant } from '@/server/db';
 import { branchOf, cartToken, customer, store } from '@/server/web';
 import { readCart } from '@/server/orders';
 import { Pwa } from '@/components/store';
+import { trafficTick } from '@/server/traffic-cron';
 import { TrackConsent } from '@/components/track-consent';
 import { trackOk } from './actions';
 import { BranchForm } from './branch-form';
@@ -18,7 +19,7 @@ export async function generateMetadata({ params }: P): Promise<Metadata> {
 export async function generateViewport({ params }: P): Promise<Viewport> { const s = await store((await params).slug); return { themeColor: s.branding.color_primary, viewportFit: 'cover' }; }
 
 export default async function Layout({ children, params }: P & { children: React.ReactNode }) {
-  const s = await store((await params).slug), b = s.branding, c = await customer(s), br = await branchOf(s);
+  trafficTick(); const s = await store((await params).slug), b = s.branding, c = await customer(s), br = await branchOf(s);
   const vars = { '--brand': b.color_primary, '--brand-ink': inkOn(b.color_primary), '--brand-text': readable(b.color_primary), '--brand2': b.color_secondary, '--brand2-ink': inkOn(b.color_secondary), '--heading': readable(b.color_heading), '--btn': b.color_button, '--btn-ink': inkOn(b.color_button) } as React.CSSProperties;
   const { cart, pages, unread } = await withTenant(s.id, async (t) => ({ cart: br ? await readCart(t, await cartToken(s), br.id) : null, pages: await t.q(`select slug, title from content_pages where active and (body<>'') order by position`), unread: c ? (await t.one('select count(*)::int as n from notifications where customer_id=$1 and read_at is null and hidden_at is null', [c.id]))!.n : 0 }));
   if (s.closedReason === 'kapali') return <div style={vars} className="min-h-dvh grid place-items-center p-6 text-center"><div><div className="tente fixed top-0 inset-x-0" /><h1>{s.name}</h1><p className="mt-3 text-lg text-mute">Mağazamız şu anda kapalı. {s.settings.phone && `Bize ${s.settings.phone} numarasından ulaşabilirsiniz.`}</p></div></div>;

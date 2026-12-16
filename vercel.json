@@ -1,1 +1,1 @@
-{ "crons": [{ "path": "/api/cron?is=sik", "schedule": "*/5 * * * *" }, { "path": "/api/cron?is=gunluk", "schedule": "15 3 * * *" }] }
+{ "regions": ["fra1"], "crons": [{ "path": "/api/cron?is=gunluk", "schedule": "15 5 * * *" }] }

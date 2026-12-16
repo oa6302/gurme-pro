@@ -38,7 +38,7 @@ gurmepro.com {
 
 1. Supabase'de proje açın. **Connect** bölümünden *Transaction pooler* adresini alın, `DATABASE_URL` olarak yazın.
 2. Projeyi Vercel'e aktarın. `.env.example` içindeki zorunlu değişkenleri girin; `AUTO_MIGRATE=1`, `DB_POOL=3` yapın, `INTERNAL_CRON` boş kalsın.
-3. `vercel.json` iki zamanlanmış iş tanımlar. Vercel, `CRON_SECRET` değişkenini kendisi gönderir. Beş dakikalık iş için Vercel'in ücretli planı gerekir. Ücretsiz planda bu satırı silip dışarıdan bir zamanlayıcıyla çağırın:
+3. `vercel.json` günlük işi tanımlar; Vercel `CRON_SECRET` değerini kendisi gönderir. `TRAFFIC_CRON=1` yapın: hatırlatma, düzenli sipariş ve zamanlanmış paylaşım, mağaza veya panel açıldıkça en çok beş dakikada bir çalışır. Kimse siteye girmezse gecikir. Dakikası önemliyse dışarıdan bir zamanlayıcı da ekleyin. Vercel'in ücretsiz planı ticari kullanıma kapalıdır, satışa başlamadan ücretli plana geçin:
 
 ```
 GET https://alan-adiniz.com/api/cron?is=sik      (5 dakikada bir)
