@@ -12,7 +12,7 @@ Android uygulaması canlı siteyi kendi penceresinde açan bir kabuktur; kamera,
 
 ## A. GitHub üzerinden derleme (bilgisayara kurulum gerekmez)
 
-1. Projeyi özel (private) bir GitHub deposuna yükleyin.
+1. Proje özel (private) bir GitHub deposunda olmalı.
 2. **Settings → Secrets and variables → Actions** bölümüne ekleyin:
 
 | Ad | Değer |

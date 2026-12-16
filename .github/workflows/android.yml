@@ -4,12 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       hedef: { description: 'isletme (GURME PRO İşletme) ya da mağazanın kısa adı', required: true, default: isletme }
+      adres: { description: 'Sitenin adresi (boşsa APP_URL gizli değeri kullanılır)', required: false, default: '' }
 jobs:
   derle:
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: mobile } }
     env:
-      APP_URL: ${{ secrets.APP_URL }}
+      APP_URL: ${{ inputs.adres || secrets.APP_URL }}
       APP_BUILD_TOKEN: ${{ secrets.APP_BUILD_TOKEN }}
       HEDEF: ${{ inputs.hedef }}
     steps:
@@ -18,7 +19,6 @@ jobs:
         with: { node-version: 24 }
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21 }
-      - uses: android-actions/setup-android@v3
       - run: npm ci
       - name: İmza ve Firebase dosyaları
         env: { KEYSTORE_B64: '${{ secrets.KEYSTORE_B64 }}', FIREBASE_JSON: '${{ secrets.GOOGLE_SERVICES_JSON }}' }
