@@ -17,7 +17,7 @@ const wrap = (run: (s: string, p: unknown[]) => Promise<{ rows: any[] }>): Tx =>
 });
 
 async function open(): Promise<Driver> {
-  const url = process.env.DATABASE_URL;
+  const url = process.env.DATABASE_URL || process.env.POSTGRES_URL; // Supabase eklentisi POSTGRES_URL adını kullanır
   if (url) {
     const pg = (await import('pg')).default;
     pg.types.setTypeParser(DATE, (v: string) => v);
