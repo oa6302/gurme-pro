@@ -161,6 +161,7 @@ describe('İleri tarihli teslimat', () => {
     const S = await shop('Kural'), p = await product(S, { stock: 50 }), d = (await withTenant(S.id, (t) => availableDays(t, S.branch, 'pickup')))[2];
     await withTenant(S.id, (t) => t.q('insert into delivery_closures(tenant_id,branch_id,day) values ($1,$2,$3)', [S.id, S.branch, d.day]));
     expect((await withTenant(S.id, (t) => availableDays(t, S.branch, 'pickup'))).some((x) => x.day === d.day)).toBe(false);
+    await withTenant(S.id, (t) => t.q('delete from delivery_closures')); // kapalı gün aşağıdaki pazartesiye denk gelebilir
     let mon = today(); while (weekday(mon) !== 1) mon = addDays(mon, 1);
     const at = (h: string) => withTenant(S.id, async (t) => (await availableDays(t, S.branch, 'delivery', new Date(`${mon}T${h}:00+03:00`)))[0]);
     expect((await at('06:30')).slots[0].start).toBe('10:00'); expect((await at('07:30')).slots[0].start).toBe('14:00'); expect((await at('12:00')).day).toBe(addDays(mon, 1));
