@@ -5,7 +5,7 @@ import { DEFAULT_PAGES } from './content-defaults';
 import { emitPlatform } from './notify';
 import { DEFAULT_GROUPS } from './campaigns';
 
-export const RESERVED = new Set(['www', 'api', 'panel', 'yonetim', 'admin', 'giris', 'magaza', 'medya', 'destek', 'gurmepro', 'gurme-pro', 'basvuru', 'uygulama']);
+export const RESERVED = new Set(['www', 'api', 'panel', 'yonetim', 'admin', 'giris', 'magaza', 'medya', 'destek', 'gurmepro', 'gurme-pro', 'basvuru', 'uygulama', 'kurulum']);
 export type Ent = Record<string, number>;
 
 export async function log(t: Tx, tenantId: string | null, actor: { id?: string | null; name: string }, action: string, detail: object = {}) {
