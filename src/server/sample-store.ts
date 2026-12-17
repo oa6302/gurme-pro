@@ -14,13 +14,13 @@ export async function ensureSample() {
 }
 const NOTICE = 'Burası örnek mağazadır. Ürünler ve fiyatlar gerçek değildir, sipariş alınmaz.';
 async function durumcu() {
-  const had = await withPlatform((t) => t.one('select id from tenants where slug=$1', [SAMPLE_FOOD])), tid = (had?.id as string | undefined) ?? (await createTenant({ name: 'Örnek Dürümcü', slug: SAMPLE_FOOD, planKey: 'kurumsal', approve: true, sectors: ['cig-kofte', 'doner', 'icecek', 'pastane-tatli'].map((key) => ({ key, subs: [] })), owner: { name: 'Örnek mağaza', email: 'ornek-durumcu@ornek.invalid' }, actor: { name: 'sistem' } })).tenantId;
+  const had = await withPlatform((t) => t.one('select id from tenants where slug=$1', [SAMPLE_FOOD])), tid = (had?.id as string | undefined) ?? (await createTenant({ name: 'Örnek Dürümcü', slug: SAMPLE_FOOD, planKey: 'kurumsal', approve: true, publish: true, sectors: ['cig-kofte', 'doner', 'icecek', 'pastane-tatli'].map((key) => ({ key, subs: [] })), owner: { name: 'Örnek mağaza', email: 'ornek-durumcu@ornek.invalid' }, actor: { name: 'sistem' } })).tenantId;
   const done = await withTenant(tid, async (t) => { await t.one('select tenant_id from tenant_branding for update'); if (await t.one('select 1 from products limit 1')) return false; await t.q(`update tenant_branding set slogan='Acısı sizden, dürümü bizden', color_primary='#C8202F', color_secondary='#F5A11A', color_heading='#14264B', color_button='#C8202F'`); await t.q(`update tenant_settings set home_title='Dürümünüz nasıl olsun?', home_intro='Gramajını, acısını ve içindekileri seçin. Menüye içeceğinizi ekleyin.', email='', notice=$1`, [NOTICE]); await foodProducts(t, tid, await entitlements(t, tid), null); return true; });
   if (done) await withPlatform((t) => t.q(`update subscriptions set status='suspended' where tenant_id=$1`, [tid])); return done;
 }
 async function market() {
   const s = SHOPS[0], had = await withPlatform((t) => t.one('select id from tenants where slug=$1', [SAMPLE])); let id = had?.id as string | undefined;
-  if (!id) id = (await createTenant({ name: 'Örnek Gurme Market', slug: SAMPLE, sectors: [{ key: 'sarkuteri-gurme', subs: [] }], planKey: 'kurumsal', approve: true, owner: { name: 'Örnek mağaza', email: 'ornek-magaza@ornek.invalid' }, actor: { name: 'sistem' } })).tenantId;
+  if (!id) id = (await createTenant({ name: 'Örnek Gurme Market', slug: SAMPLE, sectors: [{ key: 'sarkuteri-gurme', subs: [] }], planKey: 'kurumsal', approve: true, publish: true, owner: { name: 'Örnek mağaza', email: 'ornek-magaza@ornek.invalid' }, actor: { name: 'sistem' } })).tenantId;
   const tid = id;
   return withTenant(tid, async (t) => {
     // Yarıda kalan kurulum bir sonraki açılışta tamamlanır; aynı anda açılan iki sunucudan yalnız biri doldurur.

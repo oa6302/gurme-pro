@@ -1,4 +1,5 @@
 // Mutfak ekranı, masalar, adisyon ve rezervasyon.
+import { collect } from './payments';
 import { AppError, isUuid, type Tx } from './db';
 import { newToken } from './crypto';
 import { emitBusiness } from './notify';
@@ -26,7 +27,7 @@ export async function tickets(t: Tx, o: { branchId: string | null; station: stri
       (select c.name from courier_assignments a join couriers c on c.id=a.courier_id where a.order_id=o.id order by a.assigned_at desc limit 1) as courier,
       (select json_agg(json_build_object('id',k.id,'name',k.name,'detail',k.detail,'note',k.note,'prep_note',k.prep_note,'qty',k.qty::float8,'unit',k.unit,'unit_label',k.unit_label,'status',k.status,'station',s.name) order by k.position) from kitchen_order_items k left join preparation_stations s on s.id=k.station_id where k.order_id=o.id and ($2::uuid is null or k.station_id=$2::uuid)) as items
     from orders o left join table_orders b on b.id=o.table_order_id left join dining_tables d on d.id=b.table_id
-    where o.status in ('alindi','onaylandi','hazirlaniyor','yolda') and o.delivery_date<=$3 and (o.status<>'yolda' or o.method<>'delivery') and ($1::uuid is null or o.branch_id=$1::uuid) and exists (select 1 from kitchen_order_items k where k.order_id=o.id and ($2::uuid is null or k.station_id=$2::uuid))
+    where o.status in ('alindi','onaylandi','hazirlaniyor','yolda') and o.pay_due_at is null and o.delivery_date<=$3 and (o.status<>'yolda' or o.method<>'delivery') and ($1::uuid is null or o.branch_id=$1::uuid) and exists (select 1 from kitchen_order_items k where k.order_id=o.id and ($2::uuid is null or k.station_id=$2::uuid))
     order by o.delivery_date, case when o.method='masa' or o.asap then to_char(o.created_at at time zone 'Europe/Istanbul','HH24:MI') else o.slot_start end, o.order_no limit 200`, [o.branchId, o.station, today(o.now)]);
 }
 async function ticketOrder(t: Tx, id: string, a: Actor, station: string | null) {
@@ -79,10 +80,10 @@ export async function openTab(t: Tx, tenantId: string, i: { tableId: string; bra
 export async function closeTab(t: Tx, tenantId: string, id: string, pay: string, a: Actor) {
   const b = isUuid(id) ? await t.one('select b.*, d.name as table from table_orders b join dining_tables d on d.id=b.table_id where b.id=$1 for update of b', [id]) : undefined; if (!b || (a.branchId && b.branch_id !== a.branchId)) throw new AppError('Adisyon bulunamadı.'); if (b.status !== 'acik') throw new AppError('Bu hesap zaten kapatılmış.');
   if (!PAY_IN[pay] || pay === 'masada') throw new AppError('Ödemenin nasıl alındığını seçin.');
-  const os = await t.q(`select id, order_no, status, total, pay_status from orders where table_order_id=$1 and status not in ('iptal','iade') order by order_no for update`, [id]), open = os.filter((o) => !['yolda', 'tamamlandi'].includes(o.status));
+  const os = await t.q(`select id, order_no, status, total, paid_amount, pay_status from orders where table_order_id=$1 and status not in ('iptal','iade') order by order_no for update`, [id]), open = os.filter((o) => !['yolda', 'tamamlandi'].includes(o.status));
   if (open.length) throw new AppError(`${open.map((o) => `#${o.order_no}`).join(', ')} henüz servise hazır değil. Önce siparişi bitirin veya iptal edin.`);
   const { setStatus } = await import('./orders'); let sum = 0;
-  for (const o of os) { sum += o.total; if (o.pay_status !== 'odendi') { await t.q(`update orders set pay_method=$2, pay_status='odendi' where id=$1`, [o.id, pay]); await t.q(`update payments set method=$2, status='odendi', amount=$3 where order_id=$1`, [o.id, pay, o.total]); await t.q(`insert into order_events(tenant_id,order_id,kind,actor) values ($1,$2,'odendi',$3)`, [tenantId, o.id, a.name]); } if (o.status === 'yolda') await setStatus(t, tenantId, o.id, 'tamamlandi', a); }
+  for (const o of os) { sum += o.total; if (o.total > o.paid_amount) { await t.q('update orders set pay_method=$2 where id=$1', [o.id, pay]); await collect(t, tenantId, o.id, a, { method: pay, quiet: true }); } if (o.status === 'yolda') await setStatus(t, tenantId, o.id, 'tamamlandi', a); }
   await t.q(`update table_orders set status='kapali', pay_method=$2, closed_by=$3, closed_at=now() where id=$1`, [id, os.length ? pay : null, a.name]); return sum;
 }
 export async function moveTab(t: Tx, id: string, tableId: string, a: Actor) {

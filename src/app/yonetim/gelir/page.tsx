@@ -1,0 +1,16 @@
+import Link from 'next/link';
+import { admin } from '@/server/web';
+import { withPlatform } from '@/server/db';
+import { CHARGE_KIND } from '@/server/billing';
+import { AutoSubmit } from '@/components/client';
+import { Card, Empty, PageHead, Stat } from '@/components/ui';
+import { HBars } from '@/components/charts';
+import { money, payName, today } from '@/lib/domain';
+export const metadata = { title: 'Gelir raporu' };
+export default async function Page({ searchParams }: { searchParams: Promise<{ ay?: string }> }) {
+  await admin(); const q = (await searchParams).ay, m = /^\d{4}-\d{2}$/.test(q ?? '') ? q! : today().slice(0, 7), M = (c: string) => `to_char(${c} at time zone 'Europe/Istanbul','YYYY-MM')=$1`;
+  const x = await withPlatform(async (t) => ({ own: await t.q(`select kind, sum(amount)::float8 as v, count(*)::int as n from subscription_payments where ${M('paid_at')} group by 1 order by 2 desc`, [m]), by: await t.q(`select method, sum(amount)::float8 as v from subscription_payments where ${M('paid_at')} group by 1 order by 2 desc`, [m]), ord: await t.q(`select t.id, t.name, sum(case kind when 'tahsilat' then amount else 0 end)::float8 as inn, sum(case kind when 'iade' then amount else 0 end)::float8 as back, sum(case when kind='tahsilat' and p.method='online' then amount else 0 end)::float8 as online from payment_transactions p join tenants t on t.id=p.tenant_id where kind<>'basarisiz' and ${M('p.created_at')} group by 1,2 order by 3 desc limit 200`, [m]) })), own = x.own.reduce((a, r) => a + r.v, 0), inn = x.ord.reduce((a, r) => a + r.inn, 0), back = x.ord.reduce((a, r) => a + r.back, 0);
+  return <><PageHead title="Gelir raporu" sub="Sizin geliriniz ile işletmelerin sipariş tahsilatı ayrı tutulur ve toplanmaz."><AutoSubmit><input type="month" name="ay" defaultValue={m} className="in !w-auto" aria-label="Ay" /></AutoSubmit></PageHead>
+    <section><h2 className="!text-3xl mb-3">Sizin geliriniz</h2><div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3"><Stat label="Toplam" value={money(own)} />{x.own.map((r) => <Stat key={r.kind} label={CHARGE_KIND[r.kind] ?? r.kind} value={money(r.v)} note={`${r.n} ödeme`} />)}</div>{x.by.length > 0 && <Card title="Ödeme yöntemine göre" className="mt-4"><HBars rows={x.by.map((r) => ({ label: payName(r.method), value: r.v, text: money(r.v) }))} /></Card>}</section>
+    <section className="mt-10"><h2 className="!text-3xl mb-1">İşletmelerin sipariş tahsilatı</h2><p className="text-mute mb-3">Müşterilerin işletmelere ödediği para. İşletmelere aittir, sizin gelirinize girmez.</p><div className="grid sm:grid-cols-3 gap-3"><Stat label="Alınan" value={money(inn)} /><Stat label="İade edilen" value={money(back)} /><Stat label="Net" value={money(inn - back)} /></div><Card className="mt-4">{x.ord.length ? <ul className="divide-y">{x.ord.map((r) => <li key={r.id} className="py-2.5 flex justify-between gap-3"><span><Link className="font-bold hover:underline" href={`/yonetim/isletmeler/${r.id}`}>{r.name}</Link><span className="block text-mute">Online kart {money(r.online)}, iade {money(r.back)}</span></span><b>{money(r.inn - r.back)}</b></li>)}</ul> : <Empty title="Bu ay sipariş tahsilatı yok" />}</Card></section></>;
+}

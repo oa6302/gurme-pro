@@ -4,13 +4,15 @@ import { listProducts, type StoreProduct } from './catalog';
 import { asapSlot, availableDays, hhmm, type Method, type OrderMethod } from './delivery';
 import { choose, explode, makeable, merge, optionCosts, optionText, partKey, sellable, type Chosen, type Part } from './food';
 import { fireKitchen, openTab } from './kitchen';
+import { entitlements } from './tenants';
 import { emitBusiness, emitOrder, emitWeighed } from './notify';
 import { priceCart, recordUsage, releaseUsage, rescaleItem, type Shopper } from './campaigns';
 import type { Result as Pricing, Rule } from '@/lib/campaign-engine';
 import { autoAssign, syncAssignment } from './couriers';
 import { valid, type Pt } from '@/lib/route';
+import { collect, onlineReady, PAY_WINDOW, settle, uncollected } from './payments';
 import { adjustOrderItem, consumeReservations, lockBranchStock, releaseOrderStock, reserve } from './warehouse';
-import { counted, fmtDay, fmtQty, lineTotal, money, qtyValid, slotInstant, STATUS, statusName, today, UNITS, type Unit } from '@/lib/domain';
+import { counted, fmtDay, fmtQty, lineTotal, money, onHand, payFits, payFor, qtyValid, slotInstant, vatIn, STATUS, statusName, today, UNITS, type Unit } from '@/lib/domain';
 
 // ───────── Sepet ─────────
 export interface CartLine { id: string; product: StoreProduct; variantId: string | null; variantName: string; qty: number; note: string; unitPrice: number; listPrice: number; total: number; problem: string; options: Chosen[]; optionsText: string; extra: number; parts: Part[] }
@@ -76,12 +78,14 @@ export async function addToCart(t: Tx, tenantId: string, cart: any, i: { product
 }
 
 // ───────── Tutar hesabı ─────────
-export interface Quote { subtotal: number; discount: number; fee: number; baseFee: number; total: number; zone: any | null; couponError: string; minOrder: number; toFree: number; pricing: Pricing & { couponCampaign: Rule | null } }
+export interface Quote { subtotal: number; discount: number; fee: number; baseFee: number; total: number; zone: any | null; couponError: string; minOrder: number; toFree: number; pricing: Pricing & { couponCampaign: Rule | null }; /** Ürün tutarının içindeki KDV. Bir ürünün bile oranı bilinmiyorsa null kalır, uydurulmaz. */ vat: number | null; rates: Map<string, number> }
 export async function quote(t: Tx, cart: Cart, method: OrderMethod, zoneId?: string | null, who: Shopper & { atPlacement?: string } = {}, now = new Date(), lock = false): Promise<Quote> {
   const pricing = await priceCart(t, cart.lines.map((l) => ({ key: l.id, product: l.product, price: l.unitPrice, list: l.listPrice, extra: l.extra, qty: l.qty })), cart.couponCode, who, now, lock);
   const zone = method === 'delivery' && isUuid(zoneId) ? (await t.one('select * from delivery_zones where id=$1 and branch_id=$2 and active', [zoneId, cart.branchId])) ?? null : null;
   const net = pricing.net, baseFee = zone ? (zone.free_over != null && net >= zone.free_over ? 0 : zone.fee) : 0, fee = pricing.freeDelivery ? 0 : baseFee;
-  return { subtotal: pricing.gross, discount: pricing.discount, fee, baseFee, total: net + fee, zone, couponError: pricing.couponError, minOrder: zone?.min_order ?? 0, toFree: !pricing.freeDelivery && zone?.free_over != null && zone.fee > 0 ? Math.max(0, zone.free_over - net) : 0, pricing };
+  const rates = new Map((await t.q(`select p.id, coalesce(k.vat_rate, s.vat_rate)::int as r from products p cross join tenant_settings s left join product_costs k on k.product_id=p.id where p.id=any($1::uuid[]) and coalesce(k.vat_rate, s.vat_rate) is not null`, [cart.lines.map((l) => l.product.id)])).map((r) => [r.id as string, r.r as number]));
+  const vat = cart.lines.length && cart.lines.every((l) => rates.has(l.product.id)) ? cart.lines.reduce((a, l) => a + vatIn(l.total - (pricing.perLine[l.id] ?? 0), rates.get(l.product.id)!), 0) : null;
+  return { vat, rates, subtotal: pricing.gross, discount: pricing.discount, fee, baseFee, total: net + fee, zone, couponError: pricing.couponError, minOrder: zone?.min_order ?? 0, toFree: !pricing.freeDelivery && zone?.free_over != null && zone.fee > 0 ? Math.max(0, zone.free_over - net) : 0, pricing };
 }
 
 // ───────── Sipariş oluşturma ─────────
@@ -107,11 +111,12 @@ export async function placeOrder(tenantId: string, i: PlaceInput, now = new Date
     await t.q('select pg_advisory_xact_lock(hashtext($1))', [tenantId + i.idempotencyKey]);
     const dup = await t.one('select id, order_no, track_token from orders where idempotency_key=$1', [i.idempotencyKey]);
     if (dup) return { token: dup.track_token, orderNo: dup.order_no, orderId: dup.id };
-    const ten = (await t.one('select t.name, t.slug, t.status, s.status as sub from tenants t join subscriptions s on s.tenant_id=t.id'))!;
-    if (ten.status !== 'active' || ten.sub === 'suspended') throw new AppError('Mağaza şu anda sipariş almıyor.');
+    const ten = (await t.one('select t.name, t.slug, t.status, t.published_at, s.status as sub from tenants t join subscriptions s on s.tenant_id=t.id'))!;
+    if (ten.status !== 'active' || !ten.published_at || ten.sub === 'suspended') throw new AppError('Mağaza şu anda sipariş almıyor.');
     const set = (await t.one('select * from tenant_settings'))!;
     if (!masa && !i.customerId && !set.guest_checkout) throw new AppError('Sipariş vermek için giriş yapın.');
-    if (masa) i = { ...i, payMethod: 'masada' }; else if (!(set.pay_methods as string[]).includes(i.payMethod)) throw new AppError('Ödeme yöntemini seçin.');
+    if (masa) i = { ...i, payMethod: 'masada' }; else { i = { ...i, payMethod: payFor(i.payMethod, i.method) }; if (!(set.pay_methods as string[]).includes(i.payMethod) || !payFits(i.payMethod, i.method)) throw new AppError('Ödeme yöntemini seçin.'); }
+    const online = i.payMethod === 'online'; if (online) { if (!(await onlineReady(t, await entitlements(t, tenantId)))) throw new AppError('Kartla ödeme şu an kapalı. Başka bir ödeme yöntemi seçin.'); if (!i.email) throw new AppError('Kartla ödeme için e-posta adresinizi yazın.'); }
 
     const row = await t.one('select * from carts where token_hash=$1 for update', [sha(i.cartToken)]);
     if (!row) throw new AppError('Sepetiniz boş.');
@@ -144,17 +149,17 @@ export async function placeOrder(tenantId: string, i: PlaceInput, now = new Date
     const orderNo = (await t.one<{ n: number }>('update tenants set order_seq=order_seq+1 where id=$1 returning order_seq as n', [tenantId]))!.n;
     const token = newToken();
     const o = (await t.one(`insert into orders(tenant_id,branch_id,order_no,customer_id,method,delivery_date,slot_id,slot_label,slot_start,zone_id,zone_name,address,address_note,contact_name,contact_phone,contact_email,
-        subtotal,discount,coupon_code,delivery_fee,total,placed_total,pay_method,note,idempotency_key,track_token,consent,source,wa_ok,lat,lng,asap,allergy_note,packaging,table_order_id)
-      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34) returning *`,
+        subtotal,discount,coupon_code,delivery_fee,total,placed_total,pay_method,note,idempotency_key,track_token,consent,source,wa_ok,lat,lng,asap,allergy_note,packaging,table_order_id,pay_due_at)
+      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35) returning *`,
       [tenantId, cart.branchId, orderNo, customerId, i.method, i.day, slot.id, slot.label, slot.start, q.zone?.id ?? null, q.zone?.name ?? '', i.method === 'delivery' ? i.address!.trim() : '', (i.addressNote ?? '').trim().slice(0, 300),
         i.name.trim(), phone, (i.email ?? '').toLowerCase(), q.subtotal, q.discount, q.pricing.couponCampaign ? cart.couponCode : '', q.fee, q.total,
-        i.payMethod, (i.note ?? '').trim().slice(0, 500), i.idempotencyKey, token, JSON.stringify(masa ? {} : { sozlesme: new Date().toISOString() }), i.source ?? (row.source === 'whatsapp' ? 'whatsapp' : 'magaza'), !!i.whatsapp, valid(i.point) ? i.point.lat : null, valid(i.point) ? i.point.lng : null, !!i.asap && !masa, (i.allergyNote ?? '').trim().slice(0, 300), JSON.stringify(packs), tab?.id ?? null]))!;
+        i.payMethod, (i.note ?? '').trim().slice(0, 500), i.idempotencyKey, token, JSON.stringify(masa ? {} : { sozlesme: new Date().toISOString() }), i.source ?? (row.source === 'whatsapp' ? 'whatsapp' : 'magaza'), !!i.whatsapp, valid(i.point) ? i.point.lat : null, valid(i.point) ? i.point.lng : null, !!i.asap && !masa, (i.allergyNote ?? '').trim().slice(0, 300), JSON.stringify(packs), tab?.id ?? null, online && q.total > 0 ? new Date(now.getTime() + PAY_WINDOW * 6e4) : null]))!;
     if (i.whatsapp) await t.q(`insert into communication_consents(tenant_id,channel,purpose,address,customer_id,granted,source) values ($1,'whatsapp','islem',$2,$3,true,'ödeme sayfası')`, [tenantId, phone, customerId]);
     const itemIds = new Map<string, string>();
     for (const l of cart.lines) {
       const base = unitCost(l), oc = await optionCosts(t, l.options), cost = base == null || oc == null ? null : base + oc;
-      const item = (await t.one<{ id: string }>(`insert into order_items(tenant_id,order_id,product_id,variant_id,name,variant_name,unit,unit_label,qty,unit_price,line_total,stock_tracked,note,unit_cost,category_id,category_name,discount,list_price,options,options_text,kind) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21) returning id`,
-        [tenantId, o.id, l.product.id, l.variantId, l.product.name, l.variantName, l.product.unit, l.product.unit_label, l.qty, l.unitPrice, l.total, l.product.raw.track_stock && !l.product.composed, l.note, cost, l.product.category_id, l.product.category_name ?? '', q.pricing.perLine[l.id] ?? 0, l.listPrice, JSON.stringify(l.options.map((x) => ({ id: x.id, group: x.group, name: x.name, price: x.price }))), l.optionsText, l.product.kind]))!;
+      const item = (await t.one<{ id: string }>(`insert into order_items(tenant_id,order_id,product_id,variant_id,name,variant_name,unit,unit_label,qty,unit_price,line_total,stock_tracked,note,unit_cost,category_id,category_name,discount,list_price,options,options_text,kind,vat_rate) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22) returning id`,
+        [tenantId, o.id, l.product.id, l.variantId, l.product.name, l.variantName, l.product.unit, l.product.unit_label, l.qty, l.unitPrice, l.total, l.product.raw.track_stock && !l.product.composed, l.note, cost, l.product.category_id, l.product.category_name ?? '', q.pricing.perLine[l.id] ?? 0, l.listPrice, JSON.stringify(l.options.map((x) => ({ id: x.id, group: x.group, name: x.name, price: x.price }))), l.optionsText, l.product.kind, q.rates.get(l.product.id) ?? null]))!;
       itemIds.set(l.id, item.id);
       for (const x of l.parts) {
         await t.q('insert into order_item_components(tenant_id,order_id,order_item_id,product_id,variant_id,per_unit,made) values ($1,$2,$3,$4,$5,$6,$7)', [tenantId, o.id, item.id, x.productId, x.variantId, x.per, x.made]);
@@ -164,16 +169,22 @@ export async function placeOrder(tenantId: string, i: PlaceInput, now = new Date
     await fireKitchen(t, tenantId, o.id, cart.lines.map((l) => ({ itemId: itemIds.get(l.id)!, line: l })));
     if (i.link) await t.q(`insert into social_click_events(tenant_id,link_id,kind,order_id) select $1,id,'siparis',$3 from social_campaign_links where code=$2 on conflict do nothing`, [tenantId, i.link, o.id]);
     await recordUsage(t, tenantId, { orderId: o.id, phone, code: cart.couponCode }, q.pricing, itemIds);
-    await t.q(`insert into payments(tenant_id,order_id,method,amount) values ($1,$2,$3,$4)`, [tenantId, o.id, i.payMethod, q.total]);
+    if (q.vat != null) await t.q('update orders set vat_total=$2 where id=$1', [o.id, q.vat]);
+    // Kampanyayla sıfıra inen siparişte alınacak ödeme yoktur.
+    if (q.total === 0) await t.q(`update orders set pay_status='odendi' where id=$1`, [o.id]);
     await t.q(`insert into order_events(tenant_id,order_id,kind,actor) values ($1,$2,'alindi','müşteri')`, [tenantId, o.id]);
     await t.q('delete from cart_items where cart_id=$1', [cart.id]);
     await t.q(`update carts set coupon_code='', source='magaza' where id=$1`, [cart.id]);
-    if (!masa) await emitOrder(t, tenantId, o.id, 'alindi', `siparis:${o.id}:alindi`);
-    const when = masa ? slot.label : `${fmtDay(i.day, { day: 'numeric', month: 'long' })}, ${slot.label}`, yer = masa ? 'Masa' : i.method === 'pickup' ? 'Gel-al' : 'Teslimat', uyari = i.allergyNote?.trim() ? ' Alerji notu var.' : '';
-    await emitBusiness(t, tenantId, { type: 'yeni_siparis', key: `siparis:${o.id}:alindi`, title: `Yeni sipariş #${orderNo}`, body: `${i.name.trim()}, ${cart.lines.length} ürün, ${money(q.total)}. ${yer}: ${when}.${i.note?.trim() ? ' Müşteri notu var.' : ''}${uyari}`,
-      safe: `${cart.lines.length} ürün, ${money(q.total)}. ${yer}: ${when}.${uyari}`, link: `/panel/siparisler/${o.id}`, branchId: cart.branchId, orderId: o.id });
+    if (!o.pay_due_at) await announce(t, tenantId, o);
     return { token, orderNo, orderId: o.id };
   });
+}
+
+/** Yeni siparişi müşteriye ve işletmeye duyurur. Kartla ödenecek siparişte ancak ödeme gelince çağrılır. */
+export async function announce(t: Tx, tenantId: string, o: any) {
+  const masa = o.method === 'masa', n = (await t.one('select count(*)::int as n from order_items where order_id=$1', [o.id]))!.n; if (!masa) await emitOrder(t, tenantId, o.id, 'alindi', `siparis:${o.id}:alindi`);
+  const when = masa ? o.slot_label : `${fmtDay(o.delivery_date, { day: 'numeric', month: 'long' })}, ${o.slot_label}`, yer = masa ? 'Masa' : o.method === 'pickup' ? 'Gel-al' : 'Teslimat', uyari = o.allergy_note ? ' Alerji notu var.' : '';
+  await emitBusiness(t, tenantId, { type: 'yeni_siparis', key: `siparis:${o.id}:alindi`, title: `Yeni sipariş #${o.order_no}`, body: `${o.contact_name}, ${n} ürün, ${money(o.total)}. ${yer}: ${when}.${o.note ? ' Müşteri notu var.' : ''}${uyari}`, safe: `${n} ürün, ${money(o.total)}. ${yer}: ${when}.${uyari}`, link: `/panel/siparisler/${o.id}`, branchId: o.branch_id, orderId: o.id });
 }
 
 /** Sipariş anındaki birim maliyet (alış + diğer). Girilmemişse null kalır; kâr hesabına uydurma değer girmez. */
@@ -189,20 +200,21 @@ async function lockOrder(t: Tx, id: string, a: Actor) {
   if (!o || (a.branchId && o.branch_id !== a.branchId)) throw new AppError('Sipariş bulunamadı.');
   return o;
 }
-export async function setStatus(t: Tx, tenantId: string, id: string, status: string, a: Actor, reason = '') {
+export async function setStatus(t: Tx, tenantId: string, id: string, status: string, a: Actor, reason = '', pay?: string) {
   const o = await lockOrder(t, id, a);
   if (!STATUS[o.status].next.includes(status)) throw new AppError(`"${statusName(o.status, o.method)}" durumundaki sipariş "${statusName(status, o.method)}" yapılamaz.`);
+  if (o.pay_due_at && status !== 'iptal') throw new AppError('Müşteri kart ödemesini henüz tamamlamadı. Ödeme gelince sipariş kendiliğinden açılır.');
+  if (pay && pay !== 'alinmadi' && !onHand(pay)) throw new AppError('Ödemenin nasıl alındığını seçin.');
   if (status === 'iptal') await releaseOrder(t, tenantId, o, a);
   if (status === 'iade') await releaseUsage(t, id);
   if (status === 'onaylandi') await consumeReservations(t, tenantId, id, a);
   if (status === 'hazirlaniyor') await consumeReservations(t, tenantId, id, a, true);
   if (status === 'yolda') await t.q(`update orders set ready_at=coalesce(ready_at,now()) where id=$1`, [id]), await t.q(`update kitchen_order_items set status='hazir', done_at=now(), done_by=$2 where order_id=$1 and status<>'hazir'`, [id, a.name]);
-  const paid = status === 'tamamlandi' && o.pay_status === 'bekliyor' && o.pay_method.startsWith('kapida');
-  const refund = (status === 'iptal' || status === 'iade') && o.pay_status === 'odendi';
   await syncAssignment(t, tenantId, id, status, a.name);
-  const n = (await t.one(`update orders set status=$2, cancel_reason=$3, pay_status=$4, updated_at=now(), completed_at=case when $2='tamamlandi' then now() else completed_at end, cancelled_at=case when $2='iptal' then now() end, returned_at=case when $2='iade' then now() end where id=$1 returning *`, [id, status, ['iptal', 'iade'].includes(status) ? reason.slice(0, 300) : '', paid ? 'odendi' : refund ? 'iade' : o.pay_status]))!;
-  if (paid) await t.q(`insert into order_events(tenant_id,order_id,kind,actor) values ($1,$2,'odendi',$3)`, [tenantId, id, a.name]);
-  if (paid || refund) await t.q('update payments set status=$2, amount=$3 where order_id=$1', [id, n.pay_status, o.total]);
+  const n = (await t.one(`update orders set status=$2, cancel_reason=$3, pay_due_at=case when $2='iptal' then null else pay_due_at end, updated_at=now(), completed_at=case when $2='tamamlandi' then now() else completed_at end, cancelled_at=case when $2='iptal' then now() end, returned_at=case when $2='iade' then now() end where id=$1 returning *`, [id, status, ['iptal', 'iade'].includes(status) ? reason.slice(0, 300) : '']))!;
+  // Teslim, ödemenin alındığı anlamına gelmez: elden ödeme ancak teslim eden "aldım" derse yazılır.
+  if (status === 'tamamlandi' && pay && o.total > o.paid_amount) { if (pay === 'alinmadi') await uncollected(t, tenantId, id, a); else await collect(t, tenantId, id, a, { method: pay, quiet: true }); }
+  if (['iptal', 'iade'].includes(status) && o.paid_amount > 0) await settle(t, id);
   await t.q('insert into order_events(tenant_id,order_id,kind,actor,note) values ($1,$2,$3,$4,$5)', [tenantId, id, status, a.name, reason.slice(0, 300)]);
   if (o.method !== 'masa') await emitOrder(t, tenantId, id, status, `siparis:${id}:${status}${o.attempts ? `:${o.attempts}` : ''}`);
   if (status === 'onaylandi' && o.method === 'delivery' && (await t.one('select auto_assign from tenant_settings'))!.auto_assign) await autoAssign(t, tenantId, o.delivery_date, { name: 'otomatik dağıtım' }, id);
@@ -214,20 +226,12 @@ async function releaseOrder(t: Tx, tenantId: string, o: any, a: Actor) {
   await releaseOrderStock(t, tenantId, o.id, a);
   await releaseUsage(t, o.id);
 }
-export async function markPaid(t: Tx, tenantId: string, id: string, a: Actor) {
-  const o = await lockOrder(t, id, a);
-  if (o.pay_status !== 'bekliyor' || o.status === 'iptal') throw new AppError('Bu siparişin ödemesi işaretlenemez.');
-  await t.q(`update orders set pay_status='odendi' where id=$1`, [id]);
-  await t.q(`update payments set status='odendi', amount=$2 where order_id=$1`, [id, o.total]);
-  await t.q(`insert into order_events(tenant_id,order_id,kind,actor) values ($1,$2,'odendi',$3)`, [tenantId, id, a.name]);
-  await emitBusiness(t, tenantId, { type: 'odeme', key: `siparis:${id}:odendi`, title: `#${o.order_no} ödemesi alındı`, body: `${money(o.total)}, ${a.name} işaretledi.`, link: `/panel/siparisler/${id}`, branchId: o.branch_id, orderId: id });
-}
+export const markPaid = (t: Tx, tenantId: string, id: string, a: Actor, i: { amount?: number | null; method?: string | null; note?: string } = {}) => collect(t, tenantId, id, a, i);
 
 /** Tartılı üründe gerçek gramaj girilir; tutar yeniden hesaplanır. Müşterinin onayladığı miktar, tolerans oranından fazla aşılamaz. */
 export async function weighItem(t: Tx, tenantId: string, orderId: string, itemId: string, actual: number, a: Actor) {
   const o = await lockOrder(t, orderId, a);
   if (!['alindi', 'onaylandi', 'hazirlaniyor'].includes(o.status)) throw new AppError('Teslimata çıkan siparişte tartım değiştirilemez.');
-  if (o.pay_status === 'odendi') throw new AppError('Ödemesi alınmış siparişte tartım değiştirilemez.');
   const it = isUuid(itemId) ? await t.one('select *, qty::float8 as qty, coalesce(actual_qty,qty)::float8 as cur from order_items where id=$1 and order_id=$2', [itemId, orderId]) : undefined;
   if (!it || !UNITS[it.unit as Unit].weighed) throw new AppError('Bu ürün tartılı satılmıyor.');
   const tol = (await t.one('select weigh_tolerance as n from tenant_settings'))!.n, max = Math.floor(it.qty * (100 + tol) * 10 + 1e-6) / 1000;
@@ -238,7 +242,10 @@ export async function weighItem(t: Tx, tenantId: string, orderId: string, itemId
   else if (!it.stock_tracked && actual !== it.cur) for (const c of await t.q('select c.*, c.per_unit::float8 as per, p.unit from order_item_components c join products p on p.id=c.product_id where c.order_item_id=$1', [itemId])) await adjustOrderItem(t, tenantId, a, { orderId, itemId, branchId: o.branch_id, productId: c.product_id, variantId: c.variant_id, from: Math.round(c.per * it.cur * 1000) / 1000, to: Math.round(c.per * actual * 1000) / 1000, name: it.name, unit: c.unit, made: c.made });
   const { n: sub, d: discount } = (await t.one('select sum(line_total)::int as n, sum(discount)::int as d from order_items where order_id=$1', [orderId]))!, total = sub - discount + o.delivery_fee;
   await t.q('update orders set subtotal=$2, discount=$3, total=$4, updated_at=now() where id=$1', [orderId, sub, discount, total]);
-  await t.q('update payments set amount=$2 where order_id=$1', [orderId, total]);
+  if (o.vat_total != null) await t.q(`update orders set vat_total=(select sum(round((line_total-discount)*vat_rate::numeric/(100+vat_rate)))::int from order_items where order_id=$1) where id=$1`, [orderId]);
+  // Önceden ödenmiş siparişte tutar artamaz; azalırsa fark müşteriye iade edilecek tutar olarak görünür.
+  if (o.paid_amount > 0 && total > o.total) throw new AppError('Ödemesi alınmış siparişte onaylanan miktarın üzerine çıkılamaz.');
+  if (o.paid_amount > 0) await settle(t, orderId);
   await t.q(`insert into order_events(tenant_id,order_id,kind,actor,note) values ($1,$2,'tartildi',$3,$4)`, [tenantId, orderId, a.name, `${it.name}: ${fmtQty(it.qty, it.unit)} yerine ${fmtQty(actual, it.unit)}`]);
   if (total !== o.total) await emitWeighed(t, tenantId, orderId);
 }
@@ -246,7 +253,7 @@ export async function weighItem(t: Tx, tenantId: string, orderId: string, itemId
 const hoursLeft = (o: any, now: Date) => (slotInstant(o.delivery_date, o.slot_start).getTime() - now.getTime()) / 3600e3;
 export function customerRights(o: any, set: any, now = new Date()) {
   const early = ['alindi', 'onaylandi'].includes(o.status), h = hoursLeft(o, now);
-  return { cancel: early && h >= set.cancel_hours, change: early && h >= set.change_hours };
+  return { cancel: (early && h >= set.cancel_hours) || !!o.pay_due_at, change: early && !o.pay_due_at && h >= set.change_hours };
 }
 export async function customerCancel(t: Tx, tenantId: string, token: string, now = new Date()) {
   const o = await t.one('select * from orders where track_token=$1', [token]);

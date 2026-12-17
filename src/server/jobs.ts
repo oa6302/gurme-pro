@@ -1,6 +1,8 @@
 // Zamanlanmış işler. Hepsi yeniden çalıştırılabilir: tekrar, benzersiz olay anahtarlarıyla veritabanında engellenir.
 import { withPlatform, withTenant, type Tx } from './db';
 import { runSubscriptionCycle } from './subscription';
+import { openRenewals, sweepCharges } from './billing';
+import { sweepOnline } from './payments';
 import { dispatch } from './dispatch';
 import { BIZ_DEFAULT, emitBusiness, emitCustomer, emitOrder, type BizNotify } from './notify';
 import { refresh, stockStats, storedReport, TARGET_DAYS, tips } from './analytics';
@@ -62,12 +64,15 @@ export async function runTick(now = new Date()) {
     for (const a of await t.q(`select a.id, o.order_no, o.branch_id, o.id as oid from courier_assignments a join orders o on o.id=a.order_id where a.status in ('atandi','bekliyor','yolda','ulasti') and a.due_at between $1::timestamptz - interval '6 hours' and $1::timestamptz`, [now])) await emitBusiness(t, ten.id, { type: 'siparis_degisti', key: `gecikti:${a.id}`, title: `#${a.order_no} teslimatı gecikti`, body: 'Söz verilen teslimat saati geçti.', link: '/panel/kurye', branchId: a.branch_id, orderId: a.oid });
   });
   for (const ten of await withPlatform((t) => t.q<{ id: string }>(`select t.id from tenants t join subscriptions s on s.tenant_id=t.id where t.status='active' and s.status<>'suspended'`))) for (const fn of [runRecurring, publishDue]) await fn(ten.id, now).catch((e) => console.error('[zamanlanmis-is]', ten.id, (e as Error).message));
+  // Yarım kalan kart ödemeleri: aboneliği durmuş işletmede de müşterinin parası sahipsiz kalmaz.
+  for (const x of await withPlatform((t) => t.q<{ id: string }>(`select distinct tenant_id as id from orders where pay_due_at < $1::timestamptz union select distinct tenant_id from online_payments where status in ('bekliyor','inceleme') and created_at > $1::timestamptz - interval '2 days'`, [now]))) await sweepOnline(x.id, now).catch((e) => console.error('[odeme-sorgu]', x.id, (e as Error).message));
+  await sweepCharges(now).catch((e) => console.error('[odeme-sorgu]', (e as Error).message));
   return dispatch(100, now);
 }
 
 /** Günde bir kez: abonelikler, raporlar, son kullanma tarihi taraması, öneriler, saklama süresi temizliği. */
 export async function runDaily(now = new Date()) {
-  const subscription = await runSubscriptionCycle(now), day = today(now); let reports = 0;
+  const yenileme = await openRenewals(now), subscription = { ...(await runSubscriptionCycle(now)), yenileme }, day = today(now); let reports = 0;
   await eachTenant(async (t, ten, p) => {
     await scanAlerts(t, ten.id, now);
     await storedReport(t, ten.id, 'gunluk', addDays(day, -1));

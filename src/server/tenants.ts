@@ -1,12 +1,15 @@
 import { saveSectors, sectorDefaults, type SectorPick } from './sectors';
 import { AppError, withPlatform, withTenant, type Tx } from './db';
 import { hashPassword, assertPassword, newToken } from './crypto';
-import { slugify } from '@/lib/domain';
+import { FEATURES, slugify } from '@/lib/domain';
 import { DEFAULT_PAGES } from './content-defaults';
 import { emitPlatform } from './notify';
 import { DEFAULT_GROUPS } from './campaigns';
 
-export const RESERVED = new Set(['www', 'api', 'panel', 'yonetim', 'admin', 'giris', 'magaza', 'medya', 'destek', 'gurmepro', 'gurme-pro', 'basvuru', 'uygulama', 'kurulum']);
+export const platformDomain = () => (process.env.PLATFORM_DOMAIN ?? '').trim().toLowerCase().replace(/^\.|\/.*$/g, '');
+/** Mağazanın müşteriye verilecek adresi: alt alan adı varsa o, yoksa platform yolu. */
+export const storeUrl = (slug: string) => (platformDomain() ? `https://${slug}.${platformDomain()}` : `${process.env.APP_URL ?? 'http://localhost:3000'}/magaza/${slug}`);
+export const RESERVED = new Set(['www', 'api', 'panel', 'yonetim', 'admin', 'giris', 'magaza', 'medya', 'destek', 'gurmepro', 'gurme-pro', 'basvuru', 'uygulama', 'kurulum', 'mail', 'ftp', 'app', 'static', 'cdn', 'odeme']);
 export type Ent = Record<string, number>;
 
 export async function log(t: Tx, tenantId: string | null, actor: { id?: string | null; name: string }, action: string, detail: object = {}) {
@@ -17,8 +20,12 @@ export async function entitlements(t: Tx, tenantId: string): Promise<Ent> {
   const rows = await t.q<{ key: string; value: number }>(
     `select f.key, coalesce(o.value, f.value) as value from subscriptions s join subscription_features f on f.plan_id = s.plan_id
      left join tenant_limit_overrides o on o.tenant_id = s.tenant_id and o.key = f.key where s.tenant_id = $1`, [tenantId]);
-  return Object.fromEntries(rows.map((r) => [r.key, r.value]));
+  const ent: Ent = Object.fromEntries(rows.map((r) => [r.key, r.value]));
+  // Satın alınan ek hizmetler paketin üzerine eklenir; süresi dolan kendiliğinden düşer.
+  for (const a of await t.q<{ qty: number; grants: Ent }>(`select qty, grants from tenant_addons where tenant_id=$1 and status='aktif' and (ends_at is null or ends_at>now())`, [tenantId])) for (const [k, v] of Object.entries(a.grants)) if (ent[k] !== -1) ent[k] = FLAGS.has(k) ? 1 : (ent[k] ?? 0) + v * a.qty;
+  return ent;
 }
+const FLAGS = new Set(FEATURES.filter((x) => x.kind === 'flag').map((x) => x.key));
 export function needLimit(ent: Ent, key: string, current: number, what: string, adding = 1) {
   const max = ent[key] ?? 0;
   if (max !== -1 && current + adding > max) throw new AppError(`Paketinizin ${what} sınırı ${max}. Daha fazlası için paketinizi yükseltin.`);
@@ -27,7 +34,7 @@ export function needFeature(ent: Ent, key: string, what: string) {
   if (!ent[key]) throw new AppError(`${what} mevcut paketinizde yok. Abonelik sayfasından paketleri inceleyebilirsiniz.`);
 }
 
-export interface NewTenant { name: string; slug?: string; sector?: string; sectors?: SectorPick[]; phone?: string; planKey?: string; approve: boolean; owner: { name: string; email: string; password?: string }; actor?: { id?: string; name: string } }
+export interface NewTenant { name: string; slug?: string; sector?: string; sectors?: SectorPick[]; phone?: string; planKey?: string; approve: boolean; /** Mağaza hemen herkese açılsın mı? Verilmezse taslak başlar; işletme önizleyip kendisi yayınlar. */ publish?: boolean; owner: { name: string; email: string; password?: string }; actor?: { id?: string; name: string } }
 
 /** Yeni işletme: mağaza, şube, marka, içerik sayfaları, teslimat saatleri ve deneme aboneliği tek işlemde oluşur. */
 export async function createTenant(i: NewTenant) {
@@ -48,7 +55,7 @@ export async function createTenant(i: NewTenant) {
     // Herkese açık başvuruda var olan bir hesaba mağaza bağlanmaz; aksi hâlde başkası adına işlem yapılabilirdi.
     if (existing && i.owner.password) throw new AppError('Bu e-posta ile bir hesap var. Yeni mağaza için platform yönetimine yazın.');
     user ??= await t.one<{ id: string }>('insert into users(email,name,password_hash) values ($1,$2,$3) returning id', [email, i.owner.name.trim() || name, hash]);
-    const ten = (await t.one<{ id: string }>(`insert into tenants(slug,name,sector,status,approved_at) values ($1,$2,$3,$4,$5) returning id`, [slug, name, i.sector ?? '', i.approve ? 'active' : 'pending', i.approve ? new Date() : null]))!;
+    const ten = (await t.one<{ id: string }>(`insert into tenants(slug,name,sector,status,approved_at,published_at) values ($1,$2,$3,$4,$5,$6) returning id`, [slug, name, i.sector ?? '', i.approve ? 'active' : 'pending', i.approve ? new Date() : null, i.publish ? new Date() : null]))!;
     await t.q('insert into tenant_branding(tenant_id) values ($1)', [ten.id]);
     await t.q('insert into tenant_settings(tenant_id,home_title,phone,email) values ($1,$2,$3,$4)', [ten.id, name, i.phone ?? '', email]);
     const br = (await t.one<{ id: string }>(`insert into branches(tenant_id,name,is_main,phone) values ($1,'Merkez',true,$2) returning id`, [ten.id, i.phone ?? '']))!;
@@ -74,36 +81,40 @@ export interface Store {
 /** Mağazayı kısa adıyla ya da (h~alanadi biçiminde) doğrulanmış özel alan adıyla bulur. */
 export async function resolveStore(param: string): Promise<Store | null> {
   const key = decodeURIComponent(param);
-  const host = key.startsWith('h~') ? key.slice(2).toLowerCase() : null;
-  const ten = await withPlatform((t) => t.one(host
+  let host = key.startsWith('h~') ? key.slice(2).toLowerCase() : null, sub = '';
+  // donercim.gurmepro.com → donercim mağazası (PLATFORM_DOMAIN tanımlıysa)
+  const pd = platformDomain(); if (host && pd && host.endsWith('.' + pd)) { sub = host.slice(0, -pd.length - 1); if (!/^[a-z0-9-]+$/.test(sub) || RESERVED.has(sub)) return null; }
+  const ten = await withPlatform((t) => t.one(host && !sub
     ? `select t.* from tenants t join tenant_domains d on d.tenant_id=t.id where d.domain=$1 and d.verified_at is not null`
-    : 'select * from tenants where slug=$1', [host ?? key]));
+    : 'select * from tenants where slug=$1', [sub || (host ?? key)]));
   if (!ten) return null;
   return withTenant(ten.id, async (t) => {
-    const [branding, settings, branches, sub, ent, plat] = [
+    const [branding, settings, branches, subs, ent, plat] = [
       await t.one('select * from tenant_branding'), await t.one('select * from tenant_settings'),
       await t.q('select * from branches where active order by is_main desc, name'), await t.one('select status from subscriptions'),
       await entitlements(t, ten.id), await t.one('select name from platform_settings')];
-    if (host && !ent.alan_adi) return null;
-    const closedReason = ten.status !== 'active' ? 'kapali' : sub?.status === 'suspended' ? 'siparise_kapali' : '';
+    if (host && !sub && !ent.alan_adi) return null;
+    const closedReason = ten.status !== 'active' ? 'kapali' : !ten.published_at ? 'taslak' : subs?.status === 'suspended' ? 'siparise_kapali' : '';
     return { id: ten.id, key, slug: ten.slug, name: ten.name, status: ten.status, base: host ? '' : `/magaza/${ten.slug}`, origin: host ? `https://${host}` : process.env.APP_URL ?? 'http://localhost:3000',
       accepting: !closedReason, closedReason, branding, settings, branches, ent, showPlatform: !(ent.marka_gizleme && branding!.hide_platform_brand), platformName: plat!.name, recurring: !!ent.tekrar_siparis, ...(await t.one(`select exists (select 1 from business_type_selections s join business_types b on b.key=s.type_key where b.profile<>'market') as food, (not exists (select 1 from business_type_selections) or exists (select 1 from business_type_selections s join business_types b on b.key=s.type_key where b.profile='market')) as weighed`)) as { food: boolean; weighed: boolean }, booking: !!settings!.reservations && branches.some((b) => b.dine_in), whatsapp: !!ent.whatsapp && !!(await t.one(`select 1 from whatsapp_accounts where status='bagli'`)) };
   });
 }
 
-/** Kurulum adımları: panelin ilk ekranında gösterilir. */
+/** Kurulum adımları: panelin ilk ekranında ve yayınlama sayfasında gösterilir. need: yayın için zorunlu. */
 export async function onboarding(t: Tx) {
   const r = (await t.one(`select
-    (select count(*) from products where status='active')::int as products,
-    (select logo_id is not null from tenant_branding) as logo,
-    (select phone<>'' and address<>'' from tenant_settings) as contact,
-    (select coalesce(legal->>'unvan','')<>'' and coalesce(legal->>'vergi_no','')<>'' from tenant_settings) as legal,
-    (select count(*) from delivery_zones where active)::int as zones`))!;
-  return [
-    { done: r.logo, text: 'Logonuzu yükleyin, renklerinizi seçin', href: '/panel/marka' },
-    { done: r.products > 0, text: 'İlk ürününüzü ekleyin veya hazır ürünlerden aktarın', href: '/panel/urunler/kutuphane' },
-    { done: r.zones > 0, text: 'Teslimat bölgenizi ve ücretini girin', href: '/panel/teslimat' },
-    { done: r.contact, text: 'Telefon ve adresinizi yazın', href: '/panel/ayarlar' },
-    { done: r.legal, text: 'Yasal işletme bilgilerinizi tamamlayın', href: '/panel/ayarlar' },
-  ];
+    (select count(*) from products where status='active' and kind<>'malzeme')::int as products, (select logo_id is not null from tenant_branding) as logo, s.phone<>'' and s.address<>'' as contact, jsonb_array_length(s.pay_methods) as pays,
+    coalesce(s.legal->>'unvan','')<>'' and coalesce(s.legal->>'vergi_no','')<>'' as legal, t.status, t.published_at is not null as live,
+    (exists (select 1 from delivery_zones where active) and exists (select 1 from branches where active and delivery)) or exists (select 1 from branches where active and (pickup or dine_in)) as reach from tenant_settings s join tenants t on t.id=s.tenant_id`))!;
+  return { live: r.live as boolean, status: r.status as string, steps: [
+    { key: 'logo', need: false, done: r.logo as boolean, text: 'Logonuzu yükleyin, renklerinizi seçin', href: '/panel/marka' },
+    { key: 'urun', need: true, done: r.products > 0, text: 'En az bir ürünü fiyatıyla satışa açın', href: '/panel/urunler' },
+    { key: 'odeme', need: true, done: r.pays > 0, text: 'Ödeme yöntemlerinizi seçin', href: '/panel/odeme' },
+    { key: 'teslimat', need: true, done: r.reach as boolean, text: 'Teslimat bölgesi girin veya gel-al seçeneğini açın', href: '/panel/teslimat' },
+    { key: 'iletisim', need: true, done: r.contact as boolean, text: 'Telefon ve adresinizi yazın', href: '/panel/ayarlar' },
+    { key: 'yasal', need: true, done: r.legal as boolean, text: 'Unvan ve vergi numaranızı girin; satış sözleşmesinde görünür', href: '/panel/ayarlar' }] };
+}
+export async function publishStore(t: Tx, tenantId: string, on: boolean) {
+  if (on) { const o = await onboarding(t), miss = o.steps.filter((x) => x.need && !x.done); if (o.status === 'pending') throw new AppError('Başvurunuz onaylandıktan sonra yayınlayabilirsiniz.'); if (o.status !== 'active') throw new AppError('Mağazanız platform yönetimi tarafından durdurulmuş.'); if (miss.length) throw new AppError(`Yayınlamak için önce tamamlayın: ${miss.map((x) => x.text.toLocaleLowerCase('tr')).join('; ')}.`); }
+  await t.q('update tenants set published_at=$2 where id=$1', [tenantId, on ? new Date() : null]);
 }

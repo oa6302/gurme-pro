@@ -112,4 +112,6 @@ const trackKey = (s: Store) => `gpk_${short(s.id)}`;
 /** Paylaşım ölçümü: yalnızca ziyaretçi izin verince yazılan 7 günlük çerez. */
 export const trackOf = async (s: Store) => (await cookies()).get(trackKey(s))?.value;
 export async function setTrack(s: Store, code: string) { (await cookies()).set(trackKey(s), code, jar(7 * 86400)); }
+/** Yayınlanmamış mağazayı yalnızca o işletmenin ekibi ve platform yönetimi önizler. */
+export const canPreview = cache(async (tenantId: string) => { const u = await staffSession(); if (!u || (u.totp_enabled && !u.mfa_ok)) return false; return u.is_platform_admin || !!(await withPlatform((t) => t.one('select 1 from tenant_memberships where user_id=$1 and tenant_id=$2 and active', [u.id, tenantId]))); });
 export const storeAct = (fn: (s: Store, fd: FormData) => Promise<Omit<Result, 'ok'> | void>) => async (fd: FormData): Promise<Result> => run(async () => { const s = await resolveStore(String(fd.get('_m') ?? '')); if (!s) throw new AppError('Mağaza bulunamadı.'); return fn(s, fd); });

@@ -46,7 +46,13 @@ GET https://alan-adiniz.com/api/cron?is=gunluk   (günde bir)
 Başlık: Authorization: Bearer CRON_SECRET değeri
 ```
 
-## 4. İşletmenin kendi alan adı
+## 4. Alan adları
+
+### Her işletmeye alt alan adı
+
+`PLATFORM_DOMAIN=gurmepro.com` yazarsanız mağazalar `donercim.gurmepro.com`, işletme paneli `panel.gurmepro.com`, yönetici ekranı `yonetim.gurmepro.com` adresinde açılır. Bunun için alan adında `*.gurmepro.com` (joker) kaydı ve joker HTTPS sertifikası gerekir. `APP_URL` değerini `https://panel.gurmepro.com` yapın. Ayar boşken mağazalar `/magaza/donercim` adresinde çalışır.
+
+### İşletmenin kendi alan adı
 
 1. İşletme, panelde **Ayarlar** bölümünden alan adını yazar; ekranda doğrulama kaydı gösterilir.
 2. Alan adının yönetiminde bu kayıt ve sunucunuza yönlendirme eklenir.
@@ -58,6 +64,10 @@ Doğrulanmamış alan adı hiçbir mağazayı açmaz.
 
 ### E-posta
 `SMTP_URL=smtps://kullanici:sifre@sunucu:465` ve `MAIL_FROM`. Gönderim hataları **Bildirimler** ekranında nedeniyle görünür ve artan aralıklarla yeniden denenir.
+
+### Online kart ödemesi
+
+Önce `APP_SECRET` tanımlı olmalı; ödeme anahtarları bununla şifrelenir. İşletmeler kendi iyzico veya PayTR hesabını panellerinden, siz abonelik için kendi hesabınızı **Ödeme ve komisyon** ekranından bağlarsınız. PayTR panelinde Bildirim URL: `https://siteniz/api/odeme/paytr`. Canlıya geçmeden önce deneme ortamında bir ödeme ve bir iade yapın.
 
 ### Tarayıcı bildirimi
 `npx web-push generate-vapid-keys` çıktısını `VAPID_PUBLIC_KEY` ve `VAPID_PRIVATE_KEY` olarak yazın.

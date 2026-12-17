@@ -76,15 +76,32 @@ export const STATUS: Record<string, { name: string; pickup?: string; masa?: stri
   iade: { name: 'İade edildi', next: [], tone: 'gray' },
 };
 export const statusName = (s: string, method = 'delivery') => (method === 'pickup' && STATUS[s]?.pickup) || (method === 'masa' && STATUS[s]?.masa) || STATUS[s]?.name || s;
-export const PAY: Record<string, string> = { kapida_nakit: 'Kapıda nakit', kapida_kart: 'Kapıda kart', havale: 'Havale / EFT' };
+export const PAY: Record<string, string> = { online: 'Online kart', kapida_nakit: 'Kapıda nakit', kapida_kart: 'Kapıda kart', isletmede_nakit: 'Teslim alırken nakit', isletmede_kart: 'Teslim alırken kart', havale: 'Havale / EFT' };
+export const PAY_HINT: Record<string, string> = { online: 'Kredi veya banka kartıyla, ödeme kuruluşunun güvenli sayfasında', kapida_nakit: 'Kuryeye nakit', kapida_kart: 'Kuryenin POS cihazından', isletmede_nakit: 'Mağazada nakit', isletmede_kart: 'Mağazanın POS cihazından', havale: 'Hesaba havale, dekontu sipariş sayfasından yükleyin' };
+/** Yöntemin hangi hizmette sunulabileceği. */
+export const payFits = (k: string, method: string) => (k.startsWith('kapida') ? method === 'delivery' : k.startsWith('isletmede') ? method === 'pickup' : method !== 'masa');
+/** Gel-al seçilince "kapıda" yöntemi işletmedeki karşılığına çevrilir. */
+export const payFor = (k: string, method: string) => (method === 'pickup' ? k.replace(/^kapida_/, 'isletmede_') : method === 'delivery' ? k.replace(/^isletmede_/, 'kapida_') : k);
+/** Teslim sırasında elden alınan ödeme mi? */
+export const onHand = (k: string) => /^(kapida|isletmede|masada)_/.test(k);
 /** Adisyon kapatılırken işletmede alınan ödeme. */
 export const PAY_IN: Record<string, string> = { masada: 'Masada ödenecek', masada_nakit: 'Masada nakit', masada_kart: 'Masada kart' };
-export const payName = (k: string) => PAY[k] ?? PAY_IN[k] ?? k;
+export const PAY_MORE: Record<string, string> = { nakit: 'Nakit', kart: 'Kart (POS)', banka: 'Banka' , saglayici: 'Online ödeme sağlayıcısı' };
+// ── Ödeme durumları: sipariş durumundan bağımsızdır ──
+export const PAY_STATUS: Record<string, { name: string; tone: string }> = { bekliyor: { name: 'Ödeme bekleniyor', tone: 'amber' }, odendi: { name: 'Ödendi', tone: 'green' }, basarisiz: { name: 'Ödeme başarısız', tone: 'red' }, kismi: { name: 'Kısmi ödendi', tone: 'amber' }, iade_bekliyor: { name: 'İade bekliyor', tone: 'red' }, iade: { name: 'İade edildi', tone: 'gray' } };
+export const payStatusName = (s: string, method = '') => (s === 'odendi' && onHand(method) ? 'Tahsil edildi' : s === 'basarisiz' && onHand(method) ? 'Tahsil edilemedi' : PAY_STATUS[s]?.name ?? s);
+/** KDV dahil tutarın içindeki KDV (kuruş). */
+export const vatIn = (gross: number, rate: number) => Math.round((gross * rate) / (100 + rate));
+/** TR IBAN: 26 karakter ve mod 97 denetimi. */
+export function ibanOk(v: string) { const x = v.toUpperCase().replace(/\s/g, ''); if (!/^TR\d{24}$/.test(x)) return false; let r = 0; for (const d of x.slice(4) + '2927' + x.slice(2, 4)) r = (r * 10 + Number(d)) % 97; return r === 1; }
+export const fmtIban = (v: string) => v.replace(/(.{4})(?=.)/g, '$1 ');
+export const payName = (k: string) => PAY[k] ?? PAY_IN[k] ?? PAY_MORE[k] ?? k;
 
 // ── Paket özellikleri ──
 export const FEATURES: { key: string; name: string; kind: 'limit' | 'flag' }[] = [
   { key: 'urun', name: 'Ürün sayısı', kind: 'limit' }, { key: 'kullanici', name: 'Kullanıcı sayısı', kind: 'limit' },
   { key: 'depolama_mb', name: 'Depolama (MB)', kind: 'limit' }, { key: 'sube', name: 'Şube sayısı', kind: 'limit' },
+  { key: 'depo', name: 'Gelişmiş depo (transfer, sayım, satın alma)', kind: 'flag' }, { key: 'kurye', name: 'Kurye yönetimi', kind: 'flag' }, { key: 'online_odeme', name: 'Online kart ödemesi bağlama', kind: 'flag' },
   { key: 'kampanya', name: 'Kampanya yönetimi', kind: 'flag' }, { key: 'gelismis_rapor', name: 'Gelişmiş raporlar', kind: 'flag' },
   { key: 'ozel_tasarim', name: 'Özel renk ve kapak', kind: 'flag' }, { key: 'marka_gizleme', name: 'Platform markasını gizleme', kind: 'flag' },
   { key: 'alan_adi', name: 'Özel alan adı', kind: 'flag' }, { key: 'mobil_uygulama', name: 'Markaya özel Android uygulaması', kind: 'flag' },

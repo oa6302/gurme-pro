@@ -1,5 +1,5 @@
 import type { NextConfig } from 'next';
-const csp = ["default-src 'self'", `script-src 'self' 'unsafe-inline'${process.env.NODE_ENV === 'development' ? " 'unsafe-eval'" : ''}`, "style-src 'self' 'unsafe-inline'", `img-src 'self' data: blob:${process.env.MAP_TILE_URL ? ' ' + new URL(process.env.MAP_TILE_URL.replace(/\{[^}]+\}/g, '0')).origin : ''}`, "font-src 'self' data:", "connect-src 'self'", "media-src 'self' blob:", "worker-src 'self' blob:", "frame-ancestors 'none'", "base-uri 'self'", "form-action 'self'", "object-src 'none'"].join('; ');
+const csp = ["default-src 'self'", `script-src 'self' 'unsafe-inline'${process.env.NODE_ENV === 'development' ? " 'unsafe-eval'" : ''}`, "style-src 'self' 'unsafe-inline'", `img-src 'self' data: blob:${process.env.MAP_TILE_URL ? ' ' + new URL(process.env.MAP_TILE_URL.replace(/\{[^}]+\}/g, '0')).origin : ''}`, "font-src 'self' data:", "connect-src 'self'", "media-src 'self' blob:", "worker-src 'self' blob:", `frame-src 'self' https://www.paytr.com${process.env.PAYTR_URL ? ' ' + new URL(process.env.PAYTR_URL).origin : ''}`, "frame-ancestors 'self'", "base-uri 'self'", "form-action 'self'", "object-src 'none'"].join('; ');
 const config: NextConfig = {
   output: process.env.STANDALONE === '1' ? 'standalone' : undefined,
   poweredByHeader: false,

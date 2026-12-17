@@ -20,7 +20,15 @@ Paketi, süreyi ve durumu buradan yönetirsiniz. **Durdur** mağazayı kapatır,
 
 ## Abonelik
 
-**Abonelik paketleri** ekranında fiyatı, sınırları ve açık modülleri değiştirirsiniz. Değişiklik o paketteki bütün işletmelere uygulanır. Süre dolunca önce ek süre başlar, sonra mağaza siparişe kapanır. Ödeme dışarıda alınır (havale, fatura); işletme ekranından **ödeme kaydet** deyince süre uzar.
+**Abonelik paketleri** ekranında fiyatı, sınırları ve açık modülleri değiştirirsiniz. Değişiklik o paketteki bütün işletmelere uygulanır. Süre dolunca önce ek süre başlar, sonra mağaza siparişe kapanır. İşletme paketini panelinden seçer; ödemesi gelince paket kendiliğinden açılır.
+
+- **Ödeme ve komisyon:** banka bilginizi girin. iyzico veya PayTR hesabınızı bağlarsanız işletmeler kartla da öder. Komisyon kullanmıyorsanız 0 bırakın.
+- **Tahsilat:** havale bildirimlerini burada onaylarsınız. Fatura numarasını da buraya yazabilirsiniz; sistem fatura kesmez.
+- **Yenileme:** dönem bitmeden ödeme kaydı açılır ve işletmeye bildirilir. Karttan kendiliğinden para çekilmez.
+- **Paket değişikliği:** kalan günlerin değeri yeni pakete aktarılır.
+- **Ek hizmetler:** fiyat girip satışa açın. Özellik satın alınınca kendiliğinden açılır; kurulum gibi elle yapılan işler yapılacaklar listesine düşer.
+- **Özel anlaşma:** işletme sayfasından tutar ve bitiş tarihi girin.
+- **Gelir raporu:** sizin geliriniz ile işletmelerin sipariş tahsilatı ayrı gösterilir.
 
 ## Günlük işler
 

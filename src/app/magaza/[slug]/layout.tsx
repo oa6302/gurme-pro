@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import Link from 'next/link';
 import { Home, LayoutGrid, Search, ShoppingBasket, UserRound } from 'lucide-react';
 import { withTenant } from '@/server/db';
-import { tableOf, branchOf, cartToken, customer, store } from '@/server/web';
+import { canPreview, tableOf, branchOf, cartToken, customer, store } from '@/server/web';
 import { readCart } from '@/server/orders';
 import { Pwa } from '@/components/store';
 import { trafficTick } from '@/server/traffic-cron';
@@ -24,12 +24,14 @@ export default async function Layout({ children, params }: P & { children: React
   trafficTick(); const s = await store((await params).slug), b = s.branding, c = await customer(s), br = await branchOf(s), masa = await tableOf(s);
   const vars = { '--brand': b.color_primary, '--brand-ink': inkOn(b.color_primary), '--brand-text': readable(b.color_primary), '--brand2': b.color_secondary, '--brand2-ink': inkOn(b.color_secondary), '--heading': readable(b.color_heading), '--btn': b.color_button, '--btn-ink': inkOn(b.color_button) } as React.CSSProperties;
   const { cart, pages, unread } = await withTenant(s.id, async (t) => ({ cart: br ? await readCart(t, await cartToken(s), br.id) : null, pages: await t.q(`select slug, title from content_pages where active and (body<>'') order by position`), unread: c ? (await t.one('select count(*)::int as n from notifications where customer_id=$1 and read_at is null and hidden_at is null', [c.id]))!.n : 0 }));
-  if (s.closedReason === 'kapali') return <div style={vars} className="min-h-dvh grid place-items-center p-6 text-center"><div><div className="tente fixed top-0 inset-x-0" /><h1>{s.name}</h1><p className="mt-3 text-lg text-mute">Mağazamız şu anda kapalı. {s.settings.phone && `Bize ${s.settings.phone} numarasından ulaşabilirsiniz.`}</p></div></div>;
+  const preview = s.closedReason === 'taslak' && (await canPreview(s.id));
+  if (s.closedReason === 'kapali' || (s.closedReason === 'taslak' && !preview)) return <div style={vars} className="min-h-dvh grid place-items-center p-6 text-center"><div><div className="tente fixed top-0 inset-x-0" /><h1>{s.name}</h1><p className="mt-3 text-lg text-mute">{s.closedReason === 'taslak' ? 'Mağazamız hazırlanıyor, yakında açılacak.' : 'Mağazamız şu anda kapalı.'} {s.settings.phone && `Bize ${s.settings.phone} numarasından ulaşabilirsiniz.`}</p></div></div>;
   const n = cart?.lines.length ?? 0, B = s.base || '', home = B || '/';
   const tab = 'flex flex-col items-center justify-center gap-0.5 min-h-[58px] text-[.85rem] font-semibold relative';
   return <div style={vars} className="min-h-dvh flex flex-col pb-[60px] md:pb-0">
     <a href="#icerik" className="sr-only focus:not-sr-only focus:fixed focus:z-[99] focus:bg-white focus:p-3">İçeriğe geç</a>
     <header className="sticky top-0 z-40 bg-white">
+      {preview && <p className="bg-[#F5A11A] text-[#14264B] text-center px-4 py-2 font-semibold">Önizleme: mağazanız henüz yayında değil, bunu yalnızca siz görüyorsunuz. <Link className="underline" href="/panel/yayin">Yayınla</Link></p>}
       {s.settings.notice && <p className="bg-[var(--heading)] text-white text-center px-4 py-1.5 text-[.98rem]">{s.settings.notice}</p>}
       <div className="max-w-[1200px] mx-auto px-4 h-[68px] flex items-center gap-4">
         <Link href={home} className="flex items-center gap-3 min-w-0 mr-auto md:mr-4">{b.logo_id && <img src={`/medya/${s.id}/${b.logo_id}`} alt="" className="h-11 max-w-[120px] object-contain" />}<span className="font-display font-extrabold text-[1.75rem] leading-[1.2] text-[var(--heading)] truncate">{s.name}</span></Link>

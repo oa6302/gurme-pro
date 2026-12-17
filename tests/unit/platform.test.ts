@@ -190,7 +190,7 @@ describe('Abonelik', () => {
     expect(await count(S.id, 'products')).toBe(1); expect(await count(S.id, 'orders')).toBe(1);
     const admin = await withPlatform((t) => t.one(`insert into users(email,name,password_hash,is_platform_admin) values ($1,'Y','x',true) returning id`, [`${uid()}@t.local`]));
     await withPlatform(async (t) => recordSubscriptionPayment(t, { id: admin!.id, name: 'Y' }, { tenantId: S.id, planId: (await t.one(`select id from subscription_plans where key='profesyonel'`))!.id, period: 'year', amount: 100, note: '' }));
-    expect((await resolveStore(S.slug))!.accepting).toBe(true); expect((await withTenant(S.id, (t) => t.one('select count(*)::int as n from payments')))!.n).toBe(1);
+    expect((await resolveStore(S.slug))!.accepting).toBe(true); expect((await withTenant(S.id, (t) => t.one('select count(*)::int as n from orders')))!.n).toBe(1);
   });
 });
 

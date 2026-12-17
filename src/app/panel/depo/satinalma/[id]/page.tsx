@@ -1,3 +1,4 @@
+import { PackLock } from '@/components/pack-lock';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { isUuid } from '@/server/db';
@@ -8,7 +9,7 @@ import { Badge, Card, Field, Input, PageHead } from '@/components/ui';
 import { purchaseReceive, purchaseStep } from '../../../actions';
 import { fmtDay, fmtQty, fmtTime, money } from '@/lib/domain';
 export default async function Page({ params }: { params: Promise<{ id: string }> }) {
-  const c = await panel('satinalma|stok'), { id } = await params; if (!isUuid(id)) notFound(); const cost = c.perms.has('maliyet');
+  const c = await panel('satinalma|stok'); if (!c.ent.depo) return <PackLock title="Gelişmiş depo" text="Depolar arası transfer, sayım, tedarikçi ve satın alma bu bölümdedir. Paketinizde stok girişi, çıkışı ve son kullanma takibi açıktır." />; const { id } = await params; if (!isUuid(id)) notFound(); const cost = c.perms.has('maliyet');
   const d = await c.tx(async (t) => { const p = await t.one('select p.*, s.name as supplier, s.phone, w.name as wh from purchase_orders p join suppliers s on s.id=p.supplier_id join warehouses w on w.id=p.warehouse_id where p.id=$1', [id]); return p && { p, items: await t.q('select i.*, i.qty::float8 as qty, i.received::float8 as rec, x.name, x.unit, x.unit_label, v.name as variant from purchase_order_items i join products x on x.id=i.product_id left join product_variants v on v.id=i.variant_id where purchase_id=$1 order by x.name', [id]), rec: await t.q('select * from goods_receipts where purchase_id=$1 order by no desc', [id]) }; });
   if (!d) notFound(); const { p, items, rec } = d, open = ['siparis_verildi', 'kismi'].includes(p.status), buy = c.perms.has('satinalma'), h = { id }, total = items.reduce((a, i) => a + costOf(i.qty, i.unit_price, i.unit), 0);
   return <><PageHead title={`Satın alma #${p.no}`} sub={<>{p.supplier}{p.phone && `, ${p.phone}`} <Badge tone={p.status === 'tamamlandi' ? 'green' : 'navy'}>{PO_STATUS[p.status]}</Badge></>}><PrintButton>Yazdır</PrintButton>{buy && p.status === 'taslak' && <ActionButton className="btn" action={purchaseStep} hidden={{ ...h, to: 'onay_bekliyor' }}>Onaya gönder</ActionButton>}{buy && p.status === 'onay_bekliyor' && c.perms.has('depo_onay') && <ActionButton className="btn" action={purchaseStep} hidden={{ ...h, to: 'siparis_verildi' }}>Onayla, sipariş verildi</ActionButton>}{buy && !['tamamlandi', 'iptal'].includes(p.status) && <ActionButton className="btn-text" action={purchaseStep} hidden={{ ...h, to: 'iptal' }} confirm="Satın alma iptal edilsin mi? Teslim alınmış ürünler stokta kalır.">İptal et</ActionButton>}</PageHead>

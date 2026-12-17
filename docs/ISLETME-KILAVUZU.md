@@ -7,8 +7,19 @@ Panel: `/panel`. Telefonda alttaki çubuktan Bakış, Sipariş, Ürün, Depo ve 
 1. **Marka ve tasarım:** logonuzu yükleyin, renk paletini seçin.
 2. **Ürünler:** ürün ekleyin ya da hazır listeden aktarın. Hazır ürün fiyatsız ve kapalı gelir.
 3. **Teslimat:** bölge, ücret, gün ve saatleri girin.
-4. **Ayarlar:** telefon, adres, vergi bilgileri, ödeme yöntemleri.
+4. **Ayarlar:** telefon, adres, vergi bilgileri. **Ödeme ayarları:** ödeme yöntemleri, banka hesabı, KDV oranı.
 5. **Depo yönetimi → Ürün girişi:** elinizdeki stoğu girin.
+6. **Mağaza yayını:** önizleyin, eksik adımları tamamlayın ve **Mağazamı yayınla** deyin. O ana kadar mağazanızı yalnızca ekibiniz görür.
+
+## Ödeme
+
+- **Yöntemler:** kapıda nakit ve kart, teslim alırken nakit ve kart, havale, online kart. Hangisini sunacağınızı **Ödeme ayarları** sayfasında siz seçersiniz.
+- **Online kart:** iyzico veya PayTR ile üye işyeri anlaşması yapın, anahtarlarınızı girip **Dene ve bağla** deyin. Önce deneme ortamıyla başlayın. Ödeme gelmeden sipariş listenize düşmez; 35 dakikada ödenmezse iptal olur ve ürünler stoğa döner.
+- **Havale:** müşteri dekontunu yükler. Para hesabınıza geçtiyse onaylayın; eksik geldiyse gelen tutarı yazın.
+- **Teslim:** sipariş tamamlanırken ödemenin alınıp alınmadığı ayrıca sorulur. Teslim edilmiş sipariş, ödenmiş sayılmaz.
+- **İade:** ödenmiş sipariş iptal edilince "İade bekliyor" olur. Kart iadesi buradan gönderilir; nakit, havale ve POS iadesini siz yapıp belge numarasını yazarsınız.
+- **Yanıtı gelmeyen kart iadesi:** yeniden göndermeyin. Kuruluşun panelinden bakıp sonucu siparişte işaretleyin.
+- Ödeme hareketleri silinemez ve değiştirilemez.
 
 Yiyecek satıyorsanız önce **İş kolum** ekranında ne sattığınızı işaretleyin; kategoriler ve örnek seçenekler buna göre açılır.
 

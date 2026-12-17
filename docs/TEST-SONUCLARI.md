@@ -6,14 +6,14 @@ Tarih: 17 Aralık 2026
 
 | Denetim | Sonuç |
 |---|---|
-| Birim ve bütünleştirme testleri (PGlite) | 123 / 123 |
-| Aynı testler gerçek PostgreSQL 19 üzerinde | 123 / 123 |
-| Aynı testler PostgreSQL 16 üzerinde | 123 / 123 |
-| Tarayıcı testleri (Chrome) | 20 / 20 |
+| Birim ve bütünleştirme testleri (PGlite) | 142 / 142 |
+| Aynı testler gerçek PostgreSQL 19 üzerinde | 142 / 142 |
+| Aynı testler PostgreSQL 16 üzerinde | 142 / 142 |
+| Tarayıcı testleri (Chrome) | 29 / 29 |
 | Sayfa taraması, telefon genişliği, 5 ayrı hesap ve 2 mağaza | 292 açılışta hata veya yatay taşma yok |
-| Dolu eski veritabanının yeni sürüme yükseltilmesi (PostgreSQL 16) | Ürün, sipariş, tutar ve kalem sayıları aynı kaldı |
+| Dolu eski veritabanının yeni sürüme yükseltilmesi (PostgreSQL 16) | Ürün, sipariş ve tahsilat tutarları kuruşu kuruşuna aynı kaldı |
 | İki sunucunun aynı anda ilk açılışı (PostgreSQL) | Tablolar bir kez kuruldu, iki sunucu da yanıt verdi |
-| Yedek alma ve boş veritabanına geri yükleme (PostgreSQL 16) | 158 tablo, toplam satır sayısı aynı |
+| Yedek alma ve boş veritabanına geri yükleme (PostgreSQL 16) | 167 tablo, toplam satır sayısı aynı |
 | Aynı testlerin GitHub üzerinde çalışması | Geçti |
 | Android derlemesi (GitHub, örnek adresle) | APK ve AAB üretildi |
 | Bağımlılık güvenlik taraması (`npm audit`) | Bilinen açık yok |
@@ -62,6 +62,30 @@ Tarih: 17 Aralık 2026
 | 15. Sektör değişince eski kayıtlar | Geçti, ürün ve siparişler kalır |
 
 Ayrıca sınandı: son malzeme için aynı anda gelen iki siparişten yalnız biri geçer; hazırlık başladıktan sonra iptalde malzeme stoka dönmez, fire yazılır; bilinmeyen alerjen güvenli gösterilmez; çakışan rezervasyon onaylanmaz.
+
+## Yayınlama, ödeme ve abonelik
+
+Kart ödemesi, iyzico ve PayTR'nin yayımladığı imza kurallarını uygulayan **taklit sunucuyla** sınandı. Gerçek üye işyeri hesabıyla hiç denenmedi; canlıya geçmeden önce kuruluşun deneme ortamında bir ödeme ve bir iade yapılmalıdır.
+
+| Senaryo | Sonuç |
+|---|---|
+| 1. Kayıtta panel ve mağaza oluşması | Geçti (tarayıcıda) |
+| 2. Yayınlanmadan herkese açılmaması | Geçti, yalnız işletmenin ekibi önizler |
+| 3. Fiyat değişikliğinin mağazaya yansıması | Geçti, eski sipariş değişmez |
+| 4. Sepette doğru fiyat | Geçti, tutar sunucuda hesaplanır |
+| 5. Ekstra fiyatları | Geçti |
+| 6. Kampanyanın toplama uygulanması | Geçti, KDV indirimden sonra hesaplanır |
+| 7. Kapıda nakit | Geçti, teslimde "aldım / alamadım" ayrıca sorulur |
+| 8. Online ödeme sonucunun doğrulanması | Taklit sunucuyla geçti |
+| 9. Havale onayı | Geçti (dekont, ret, eksik tutar, onay) |
+| 10. Sipariş ve ödeme durumunun ayrılığı | Geçti |
+| 11. Abonelik yenileme | Geçti, ödeme kendiliğinden çekilmez |
+| 12. Paket sınırları | Geçti |
+| 13. Abonelik ve sipariş parasının ayrılığı | Geçti, ayrı tablolarda |
+| 14. İşletmelerin birbirini görememesi | Geçti, yeni tablolar dahil |
+| 15. Mobil ve web aynı veriler | Aynı sunucu ve veritabanı; telefon genişliğinde sınandı, Android uygulaması gerçek telefonda denenmedi |
+
+Ayrıca sınandı: sahte ve tekrarlanan bildirim, eksik tutar, kaybolan bildirim, süresi dolan ödeme ve stoğun dönmesi, iptalden sonra gelen para, incelemeye alınan ödeme, kısmi ve tam iade, yanıtı gelmeyen iadenin ikinci kez gönderilmemesi, tahsilat kaydının değiştirilememesi.
 
 ## Satış istatistikleri
 
@@ -167,7 +191,7 @@ Gerçek e-posta, SMS, tarayıcı ve Android bildirimi gönderilmedi.
 ## Bilinen eksiklikler
 
 1. **Android uygulaması telefonda denenmedi.** GURME PRO İşletme için APK ve AAB, GitHub üzerinde örnek bir adresle hatasız derlendi. Gerçek site adresiyle yeniden derlenmeli, kamera, bildirim ve paylaşım gerçek telefonda sınanmalıdır. İşletmeye özel müşteri uygulamasının projesi üretildi, derlemesi çalıştırılmadı. AAB, imza anahtarı eklenene kadar Google Play'e yüklenemez.
-2. **Online kartla ödeme yok.** Kapıda nakit, kapıda kart ve havale vardır. Abonelik ödemesi de elle işlenir.
+2. **Online kart ödemesi gerçek hesapla denenmedi.** iyzico ve PayTR bağlantısı hazırdır; üye işyeri anlaşması ve anahtarlar gerekir. Taksit kapalıdır, kart saklanmaz. iyzico'nun zorunlu kimlik numarası alanına müşteriden numara istenmeden dolgu değeri gönderilir; iyzico gerçek numara isterse uyarlanmalıdır. e-Arşiv ve e-Fatura bağlantısı yoktur, makbuz bilgi amaçlıdır. SMS sağlayıcısı olmadığı için SMS paketi satışa konmadı.
 3. **Instagram ve Facebook mesaj kutusu yok.** TikTok, YouTube, Pinterest, X ve LinkedIn'de yayını kullanıcı yapar. Reels video dosyası üretilmez; senaryo ve kapak hazırlanır.
 4. **Ticari ileti yönetim sistemi (İYS) bağlantısı yok.** İzinler kaydedilir, toplu ticari ileti göndermeden önce İYS yükümlülüğünüzü denetleyin.
 5. **Yasal metinler taslaktır.** Aydınlatma metni ve sözleşmeler hukukçuya okutulmalıdır.

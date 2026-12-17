@@ -32,16 +32,4 @@ export async function runSubscriptionCycle(now = new Date()) {
   }
   return out;
 }
-
-/** Abonelik ödemesi: yalnızca Super Admin girer. Süre, kalan günler kaybolmadan uzatılır. */
-export async function recordSubscriptionPayment(t: Tx, admin: { id: string; name: string }, i: { tenantId: string; planId: string; period: 'month' | 'year'; amount: number; note: string }) {
-  const plan = await t.one('select * from subscription_plans where id=$1', [i.planId]), cur = await t.one('select * from subscriptions where tenant_id=$1 for update', [i.tenantId]);
-  if (!plan || !cur) throw new AppError('İşletme veya paket bulunamadı.');
-  const from = cur.status === 'active' && new Date(cur.current_end) > new Date() ? 'current_end' : 'now()';
-  await t.q(`update subscriptions set plan_id=$2, period=$3, status='active', current_end=${from} + (case when $3='year' then interval '1 year' else interval '1 month' end), notified_at=null, updated_at=now() where tenant_id=$1`, [i.tenantId, i.planId, i.period]);
-  await t.q('insert into subscription_payments(tenant_id,plan_name,period,amount,note) values ($1,$2,$3,$4,$5)', [i.tenantId, plan.name, i.period, i.amount, i.note]);
-  await log(t, i.tenantId, admin, 'abonelik.odeme', { paket: plan.name, donem: i.period, tutar: i.amount });
-  const k = `odeme:${(await t.one('select max(paid_at) as d, count(*)::int as n from subscription_payments where tenant_id=$1', [i.tenantId]))!.n}`;
-  await emitBusiness(t, i.tenantId, { type: 'abonelik', key: k, title: 'Abonelik ödemeniz işlendi', body: `${plan.name} paketiniz etkin.`, link: '/panel/abonelik' });
-  await emitPlatform(t, { type: 'odeme', key: `${i.tenantId}:${k}`, title: `${cur.status === 'trialing' ? 'Yeni abonelik' : 'Abonelik yenilendi'}: ${plan.name}`, body: `Ödeme kaydı işlendi.`, link: `/yonetim/isletmeler/${i.tenantId}` });
-}
+export { recordSubscriptionPayment } from './billing';

@@ -29,7 +29,7 @@ const ord = (s: Shop, id: string) => withTenant(s.id, async (t) => ({ o: (await 
 
 describe('Sektör seçimi', () => {
   it('birden çok sektörle kayıt: kategoriler ve seçenekler açılır, ortak kategori tekrarlanmaz, yemek işletmesi hemen sipariş alır', async () => {
-    const c = await createTenant({ name: 'Çiğ Köfteci Dönerci', slug: `cd-${uid()}`, approve: true, planKey: 'kurumsal', sectors: [{ key: 'cig-kofte', subs: ['Çiğ köfte dürüm', 'uydurma'] }, { key: 'doner', subs: [] }, { key: 'icecek', subs: [] }, { key: 'pastane-tatli', subs: [] }], owner: { name: 'A B', email: `${uid()}@t.local`, password: 'uzun-bir-sifre-1' } });
+    const c = await createTenant({ name: 'Çiğ Köfteci Dönerci', slug: `cd-${uid()}`, approve: true, publish: true, planKey: 'kurumsal', sectors: [{ key: 'cig-kofte', subs: ['Çiğ köfte dürüm', 'uydurma'] }, { key: 'doner', subs: [] }, { key: 'icecek', subs: [] }, { key: 'pastane-tatli', subs: [] }], owner: { name: 'A B', email: `${uid()}@t.local`, password: 'uzun-bir-sifre-1' } });
     await withTenant(c.tenantId, async (t) => {
       expect((await mySectors(t, c.tenantId)).map((x) => x.type_key)).toEqual(['cig-kofte', 'doner', 'pastane-tatli', 'icecek']); expect((await mySectors(t, c.tenantId))[0].subs).toEqual(['Çiğ köfte dürüm']);
       const cats = (await t.q('select name from categories order by position')).map((x) => x.name); for (const x of ['Çiğ köfte dürüm', 'Porsiyon çiğ köfte', 'Kilogramla çiğ köfte', 'Et döner', 'Tavuk döner', 'Pilav üstü', 'İskender', 'Menü ve paketler', 'Şerbetli tatlılar']) expect(cats).toContain(x);

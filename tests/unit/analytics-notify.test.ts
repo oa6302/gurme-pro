@@ -12,7 +12,7 @@ import { addDays, slotInstant, today } from '@/lib/domain';
 import { me, notes, order, product, shop, staff, uid, type Shop } from './helpers';
 
 afterAll(closeDb);
-const done = async (s: Shop, id: string) => { for (const x of ['onaylandi', 'hazirlaniyor', 'yolda', 'tamamlandi']) await withTenant(s.id, (t) => setStatus(t, s.id, id, x, me)); };
+const done = async (s: Shop, id: string) => { for (const x of ['onaylandi', 'hazirlaniyor', 'yolda', 'tamamlandi']) await withTenant(s.id, (t) => setStatus(t, s.id, id, x, me, '', x === 'tamamlandi' ? 'kapida_nakit' : undefined)); };
 
 describe('Satış ve İstatistikler', () => {
   let S: Shop, O: Shop, peynir: string, zeytin: string, cat: string; const T = <R,>(f: (t: import('@/server/db').Tx) => Promise<R>) => withTenant(S.id, f), d = today();

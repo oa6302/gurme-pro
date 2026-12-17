@@ -11,5 +11,6 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run test:pg
-      - run: npm run build
+      # Taklit ödeme çerçevesi yalnızca bu sınamada izinli adres sayılır.
+      - run: PAYTR_URL=http://127.0.0.1:3199 npm run build
       - run: npx playwright install --with-deps chromium && npm run test:e2e

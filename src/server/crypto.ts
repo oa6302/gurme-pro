@@ -28,6 +28,8 @@ export const appSecret = () => {
   if (!s && process.env.NODE_ENV === 'production' && process.env.GP_DEMO !== '1') throw new Error('APP_SECRET tanımlı değil.');
   return s ?? 'yalnizca-yerel-gelistirme';
 };
+/** Gizli anahtar saklanabilir mi? Canlıda APP_SECRET ister. */
+export const secretsReady = () => { try { return !!appSecret(); } catch { return false; } };
 const secretKey = () => createHash('sha256').update(appSecret()).digest();
 export function seal(v: string) { const iv = randomBytes(12), c = createCipheriv('aes-256-gcm', secretKey(), iv); const d = Buffer.concat([c.update(v, 'utf8'), c.final()]); return Buffer.concat([iv, c.getAuthTag(), d]).toString('base64'); }
 export function unseal(v: string) { const b = Buffer.from(v, 'base64'), d = createDecipheriv('aes-256-gcm', secretKey(), b.subarray(0, 12)); d.setAuthTag(b.subarray(12, 28)); return Buffer.concat([d.update(b.subarray(28)), d.final()]).toString('utf8'); }

@@ -11,7 +11,7 @@ export const uid = () => `${Date.now().toString(36)}${(n++).toString(36)}`;
 export const me = { name: 'test' };
 export interface Shop { id: string; branch: string; wh: string; owner: string; email: string; slug: string; zone: string }
 export async function shop(name: string, plan = 'kurumsal'): Promise<Shop> {
-  const k = uid(), email = `${k}@test.local`, c = await createTenant({ name, slug: `${name.toLowerCase()}-${k}`, planKey: plan, approve: true, owner: { name: `${name} Sahibi`, email, password: 'uzun-bir-sifre-1' } });
+  const k = uid(), email = `${k}@test.local`, c = await createTenant({ name, slug: `${name.toLowerCase()}-${k}`, planKey: plan, approve: true, publish: true, owner: { name: `${name} Sahibi`, email, password: 'uzun-bir-sifre-1' } });
   return withTenant(c.tenantId, async (t) => ({ id: c.tenantId, branch: c.branchId, owner: c.userId, email, slug: c.slug, wh: (await t.one('select id from warehouses'))!.id,
     zone: (await t.one(`insert into delivery_zones(tenant_id,branch_id,name,fee,min_order,free_over) values ($1,$2,'Merkez',3500,10000,100000) returning id`, [c.tenantId, c.branchId]))!.id }));
 }
