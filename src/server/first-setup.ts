@@ -17,7 +17,7 @@ export async function firstSetup(i: Setup) {
   assertPassword(i.password); if (i.shop.trim() && !i.sectors.length) throw new AppError('Ne sattığınızı seçin. Birden çok seçebilirsiniz.');
   const had = await withPlatform((t) => t.one('select id, password_hash from users where email=$1', [email]));
   // Aynı e-postayla daha önce mağaza başvurusu yapılmışsa hesap ancak kendi şifresiyle yönetici yapılır.
-  if (had && !(await verifyPassword(i.password, had.password_hash))) throw new AppError('Bu e-postayla bir hesap var. O hesabın şifresini yazın.');
+  if (had && !(await verifyPassword(i.password, had.password_hash))) throw new AppError('Bu e-postayla zaten bir hesabınız var. Şifre alanına o hesabın şifresini yazın.');
   const hash = had ? '' : await hashPassword(i.password);
   const userId = await withPlatform(async (t) => {
     await t.q("select pg_advisory_xact_lock(hashtext('ilk-kurulum'))");
@@ -33,6 +33,6 @@ export async function firstSetup(i: Setup) {
     shops = [{ id: (await open().catch((e) => { if (e instanceof AppError) return open(`magaza-${newToken().toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 6)}`); throw e; })).tenantId }];
   }
   // Platform sahibinin kendi mağazası deneme süresi bitince kapanmasın.
-  for (const s of shops) await withPlatform((t) => t.q("update subscriptions set status='active', current_end=now()+interval '10 years' where tenant_id=$1", [s.id]));
+  for (const s of shops) await withPlatform((t) => t.q("update subscriptions set plan_id=(select id from subscription_plans where key='kurumsal'), status='active', current_end=now()+interval '10 years' where tenant_id=$1", [s.id]));
   return { userId, shop: shops.length > 0 };
 }

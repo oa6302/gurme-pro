@@ -17,6 +17,6 @@ describe('İlk kurulum', () => {
   it('kullanılamayan mağaza adında da tamamlanır', async () => { await none(); const r = await firstSetup(form({ shop: 'Panel' })); expect((await shopsOf(r.userId))[0].slug).toMatch(/^magaza-/); });
   it('bekleyen başvurusu olan kendi şifresiyle yönetici olur, mağazası açılır', async () => {
     await none(); const f = form(); await createTenant({ name: 'Bekleyen', slug: `bk-${uid()}`, approve: false, owner: { name: 'Ali Veli', email: f.email, password: f.password } });
-    await expect(firstSetup({ ...f, password: 'baska-bir-sifre-2' })).rejects.toThrow('hesabın şifresini'); const r = await firstSetup(f); expect(await shopsOf(r.userId)).toMatchObject([{ status: 'active' }]);
+    await expect(firstSetup({ ...f, password: 'baska-bir-sifre-2' })).rejects.toThrow('hesabın şifresini'); const r = await firstSetup(f), l = await shopsOf(r.userId); expect(l).toMatchObject([{ status: 'active', sub: 'active' }]); expect((await withPlatform((t) => t.one('select p.key from tenant_memberships m join subscriptions s on s.tenant_id=m.tenant_id join subscription_plans p on p.id=s.plan_id where m.user_id=$1', [r.userId])))!.key).toBe('kurumsal');
   });
 });

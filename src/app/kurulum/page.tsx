@@ -14,6 +14,7 @@ export const dynamic = 'force-dynamic';
 export default async function Page() {
   if (!(await setupOpen())) notFound();
   return <AuthShell title="Sitenizi kurun" sub="Yönetici hesabınız ve mağazanız birlikte açılır"><ActionForm action={setup} submit="Kur ve panele geç" submitClass="btn w-full mt-5" className="space-y-4">
+    <p className="rounded-md bg-info-bg px-4 py-3"><b>Mağazanızı daha önce açtıysanız</b> aynı e-posta ve aynı şifreyi yazın. Yeni mağaza açılmaz, bekleyen mağazanız onaylanır.</p>
     <Field label="Adınız soyadınız"><Input name="name" required autoComplete="name" /></Field>
     <Field label="E-posta"><Input type="email" name="email" required autoComplete="username" /></Field>
     <Field label="Şifre" hint="Kendiniz belirleyin, en az 10 karakter"><Input type="password" name="password" required minLength={10} autoComplete="new-password" /></Field>

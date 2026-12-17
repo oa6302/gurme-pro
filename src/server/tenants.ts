@@ -94,7 +94,7 @@ export async function resolveStore(param: string): Promise<Store | null> {
       await t.q('select * from branches where active order by is_main desc, name'), await t.one('select status from subscriptions'),
       await entitlements(t, ten.id), await t.one('select name from platform_settings')];
     if (host && !sub && !ent.alan_adi) return null;
-    const closedReason = ten.status !== 'active' ? 'kapali' : !ten.published_at ? 'taslak' : subs?.status === 'suspended' ? 'siparise_kapali' : '';
+    const closedReason = ten.status === 'stopped' ? 'kapali' : ten.status !== 'active' || !ten.published_at ? 'taslak' : subs?.status === 'suspended' ? 'siparise_kapali' : '';
     return { id: ten.id, key, slug: ten.slug, name: ten.name, status: ten.status, base: host ? '' : `/magaza/${ten.slug}`, origin: host ? `https://${host}` : process.env.APP_URL ?? 'http://localhost:3000',
       accepting: !closedReason, closedReason, branding, settings, branches, ent, showPlatform: !(ent.marka_gizleme && branding!.hide_platform_brand), platformName: plat!.name, recurring: !!ent.tekrar_siparis, ...(await t.one(`select exists (select 1 from business_type_selections s join business_types b on b.key=s.type_key where b.profile<>'market') as food, (not exists (select 1 from business_type_selections) or exists (select 1 from business_type_selections s join business_types b on b.key=s.type_key where b.profile='market')) as weighed`)) as { food: boolean; weighed: boolean }, booking: !!settings!.reservations && branches.some((b) => b.dine_in), whatsapp: !!ent.whatsapp && !!(await t.one(`select 1 from whatsapp_accounts where status='bagli'`)) };
   });
