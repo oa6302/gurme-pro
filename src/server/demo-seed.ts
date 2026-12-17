@@ -9,6 +9,7 @@ import { refresh } from './analytics';
 import { saveCampaign, saveCoupon } from './campaigns';
 import { addToCart, ensureCart, placeOrder, quote, readCart, setStatus } from './orders';
 import { availableDays } from './delivery';
+import { foodProducts } from './food-sample';
 import { registerCustomer, customerByToken } from './customers';
 import { UNITS, type Unit } from '@/lib/domain';
 
@@ -117,6 +118,7 @@ export async function seedDemo() {
   });
   await createTenant({ name: 'Doğal Çiftlik', slug: 'dogal-ciftlik', sector: 'Organik ürün', approve: false, owner: { name: 'Seda Er', email: 'd@deneme.local', password: DEMO_PW } });
   await withPlatform((t) => log(t, null, { name: 'sistem' }, 'deneme.yuklendi'));
+  await seedFood(pw);
   return true;
 }
 
@@ -192,4 +194,23 @@ async function seedModules(a: string) {
     const camp = (await t.one(`select id from campaigns where name='Zeytin haftası'`))!.id; for (const [pl, c] of [['instagram', 18], ['whatsapp', 7]] as const) { const code = await trackLink(t, a, { platform: pl, campaign: camp }); await t.q(`insert into social_click_events(tenant_id,link_id,kind) select $1,l.id,'tik' from social_campaign_links l, generate_series(1,$3::int) where l.code=$2`, [a, String(code).split('/').pop(), c]); }
     await countCash(t, a, null, 185000, 'Açılış sayımı', 'Selim Aydın');
   });
+}
+
+/** Dürümcü: çoklu sektör, seçenek, menü, reçete, mutfak, masa. */
+async function seedFood(pw: string) {
+  const c = await createTenant({ name: 'Usta Dürüm', slug: 'durumcu-d', planKey: 'kurumsal', approve: true, phone: '0414 000 00 04', sectors: ['cig-kofte', 'doner', 'icecek', 'pastane-tatli', 'ev-yemekleri'].map((key) => ({ key, subs: [] })), owner: { name: 'Halil Usta', email: 'usta@deneme.local', password: DEMO_PW } }), tid = c.tenantId;
+  const x = await withTenant(tid, async (t) => {
+    const ent = await entitlements(t, tid), wh = (await t.one('select id from warehouses'))!.id; await t.q(`update tenant_branding set slogan='Acısı sizden, dürümü bizden'`); await t.q(`update tenant_settings set home_title='Dürümünüz nasıl olsun?', home_intro='Gramajını, acısını ve içindekileri seçin. Menüye içeceğinizi ekleyin.', address='Örnek Mahallesi, Çarşı Caddesi No: 14', reservations=true`); await t.q(`update delivery_slots set start_time='00:00', end_time='23:59' where start_time='10:00'`);
+    const p = await foodProducts(t, tid, ent, { warehouseId: wh }); await t.q(`insert into delivery_zones(tenant_id,branch_id,name,areas,fee,min_order,free_over) values ($1,$2,'Merkez','Çarşı, Yenişehir',2000,10000,50000)`, [tid, c.branchId]);
+    const { saveTable } = await import('./kitchen'), st = async (n: string, cs: string[]) => { const id = (await t.one('insert into preparation_stations(tenant_id,name) values ($1,$2) returning id', [tid, n]))!.id; await t.q('update categories set station_id=$1 where name=any($2::text[])', [id, cs]); return id; };
+    await st('Tezgâh', ['Çiğ köfte dürüm', 'Porsiyon çiğ köfte', 'Kilogramla çiğ köfte', 'Et döner', 'Tavuk döner', 'İskender']); const bar = await st('İçecek ve tatlı', ['İçecekler', 'Şerbetli tatlılar']); const tb: string[] = []; for (let i = 1; i <= 8; i++) tb.push(await saveTable(t, tid, { branchId: c.branchId, name: `Masa ${i}`, area: i < 6 ? 'Salon' : 'Bahçe', seats: i % 3 ? 4 : 2, active: true })); await t.q(`update dining_tables set token='deneme-masa-' || position`);
+    return { p, tb, bar }; });
+  await withPlatform(async (t) => { for (const [e, n, r, s] of [['mutfak@deneme.local', 'Sevda Ocak', 'mutfak_personeli', null], ['bar@deneme.local', 'Emre Bar', 'mutfak_personeli', x.bar], ['garson@deneme.local', 'Can Servis', 'garson', null]] as const) { const u = (await t.one('insert into users(email,name,password_hash) values ($1,$2,$3) returning id', [e, n, pw]))!.id; await t.q('insert into tenant_memberships(tenant_id,user_id,role_key,station_id) values ($1,$2,$3,$4)', [tid, u, r, s]); } });
+  const buy = async (k: number, ls: { p: string; v?: string; o?: string[]; q?: number; n?: string }[], o: { table?: string; note?: string; allergy?: string; pickup?: boolean }) => {
+    const token = `deneme-durum-${k}-sepet-anahtari`, q = await withTenant(tid, async (t) => { const cart = await ensureCart(t, tid, token, c.branchId); for (const l of ls) { const [pr] = await listProducts(t, { branchId: c.branchId, ids: [l.p] }), all = pr.options.flatMap((g) => g.options), ids = [...new Set([...all.filter((y) => y.def && !l.o?.some((n) => pr.options.find((g) => g.options.includes(y))!.options.some((z) => z.name === n) && pr.options.find((g) => g.options.includes(y))!.max === 1)).map((y) => y.id), ...(l.o ?? []).map((n) => all.find((y) => y.name === n)!.id)])]; await addToCart(t, tid, cart, { productId: l.p, variantId: l.v ? pr.variants.find((y) => y.name === l.v)!.id : null, qty: l.q ?? 1, options: ids, note: l.n }); } const z = (await t.one('select id from delivery_zones'))!.id; return { z, q: await quote(t, await readCart(t, token, c.branchId), o.table ? 'masa' : o.pickup ? 'pickup' : 'delivery', z) }; });
+    return (await placeOrder(tid, { cartToken: token, idempotencyKey: `deneme-durum-${k}-0123456789`, expectedTotal: q.q.total, method: o.table ? 'masa' : o.pickup ? 'pickup' : 'delivery', tableId: o.table, people: o.table ? 3 : null, asap: !o.table, zoneId: q.z, day: '', slotId: '', name: PEOPLE[k % 6][0], phone: o.table ? '' : PEOPLE[k % 6][1], address: 'Örnek Mahallesi, Deneme Sokak No: 5', payMethod: 'kapida_nakit', consent: true, note: o.note, allergyNote: o.allergy })).orderId; };
+  const { p, tb } = x, { kitchenStep } = await import('./kitchen'), who = { name: 'Halil Usta' }, step = (id: string, a: 'onayla' | 'basla' | 'hazir') => withTenant(tid, (t) => kitchenStep(t, tid, id, a, who));
+  await buy(1, [{ p: p.ck, v: '150 gram', o: ['Çok acılı', 'Ekstra lavaş'], q: 2, n: 'Biri soğansız olsun' }, { p: p.ay, q: 2 }], { note: 'Zile basmayın, bebek uyuyor' }); await buy(2, [{ p: p.m2, o: ['Az acılı', 'Şalgam'] }], { allergy: 'Susama alerjim var', pickup: true });
+  await step(await buy(3, [{ p: p.et, v: '150 gram', o: ['Acı sos', 'Ekstra et (50 g)'] }, { p: p.sa }], {}), 'onayla'); const a = await buy(4, [{ p: p.tv, v: '100 gram', o: ['Özel sos', 'Patates'], q: 3 }], {}); await step(a, 'basla');
+  const b = await buy(5, [{ p: p.por, o: ['Orta acılı'] }, { p: p.ay }], { table: tb[1] }); await step(b, 'basla'); await step(b, 'hazir'); await buy(6, [{ p: p.ck, v: '100 gram', o: ['Acısız'], q: 2 }], { table: tb[1], note: 'Çocuklar için' }); const d = await buy(7, [{ p: p.m1, o: ['Orta acılı'], q: 2 }], { table: tb[4] }); await step(d, 'basla');
 }

@@ -4,7 +4,7 @@ import { firstSetup, setupOpen, type Setup } from '@/server/first-setup';
 import { createTenant } from '@/server/tenants';
 import { uid } from './helpers';
 const none = () => withPlatform((t) => t.q('update users set is_platform_admin=false'));
-const form = (x: Partial<Setup> = {}): Setup => ({ code: 'deneme-kurulum-kodu', name: 'Ali Veli', email: `${uid()}@t.local`, password: 'uzun-bir-sifre-1', shop: `Kurulum ${uid()}`, phone: '', sector: 'Kasap', ...x });
+const form = (x: Partial<Setup> = {}): Setup => ({ code: 'deneme-kurulum-kodu', name: 'Ali Veli', email: `${uid()}@t.local`, password: 'uzun-bir-sifre-1', shop: `Kurulum ${uid()}`, phone: '', sectors: [{ key: 'kasap', subs: [] }, { key: 'doner', subs: [] }], ...x });
 beforeAll(async () => { process.env.KURULUM_KODU = 'deneme-kurulum-kodu'; await none(); });
 afterAll(async () => { await none(); await closeDb(); });
 const shopsOf = (id: string) => withPlatform((t) => t.q('select n.slug, n.status, s.status as sub from tenants n join tenant_memberships m on m.tenant_id=n.id join subscriptions s on s.tenant_id=n.id where m.user_id=$1', [id]));

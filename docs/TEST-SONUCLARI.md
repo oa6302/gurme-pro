@@ -6,13 +6,14 @@ Tarih: 17 Aralık 2026
 
 | Denetim | Sonuç |
 |---|---|
-| Birim ve bütünleştirme testleri (PGlite) | 101 / 101 |
-| Aynı testler gerçek PostgreSQL 19 üzerinde | 101 / 101 |
-| Aynı testler PostgreSQL 16 üzerinde | 101 / 101 |
-| Tarayıcı testleri (Chrome) | 14 / 14 |
-| Sayfa taraması, telefon genişliği, 6 ayrı hesap ve ziyaretçi | 341 açılışta hata veya yatay taşma yok |
+| Birim ve bütünleştirme testleri (PGlite) | 123 / 123 |
+| Aynı testler gerçek PostgreSQL 19 üzerinde | 123 / 123 |
+| Aynı testler PostgreSQL 16 üzerinde | 123 / 123 |
+| Tarayıcı testleri (Chrome) | 20 / 20 |
+| Sayfa taraması, telefon genişliği, 5 ayrı hesap ve 2 mağaza | 292 açılışta hata veya yatay taşma yok |
+| Dolu eski veritabanının yeni sürüme yükseltilmesi (PostgreSQL 16) | Ürün, sipariş, tutar ve kalem sayıları aynı kaldı |
 | İki sunucunun aynı anda ilk açılışı (PostgreSQL) | Tablolar bir kez kuruldu, iki sunucu da yanıt verdi |
-| Yedek alma ve boş veritabanına geri yükleme (PostgreSQL 16) | 139 tablonun satır sayıları aynı |
+| Yedek alma ve boş veritabanına geri yükleme (PostgreSQL 16) | 158 tablo, toplam satır sayısı aynı |
 | Aynı testlerin GitHub üzerinde çalışması | Geçti |
 | Android derlemesi (GitHub, örnek adresle) | APK ve AAB üretildi |
 | Bağımlılık güvenlik taraması (`npm audit`) | Bilinen açık yok |
@@ -39,6 +40,28 @@ Tarih: 17 Aralık 2026
 | İşletmeye özel mobil uygulama yapılandırması | Geçti (iki ayrı uygulama projesi üretildi) |
 | Mobil uygulamanın doğru mağazaya bağlanması | Yalnızca yapılandırma denetlendi, telefonda denenmedi |
 | Raporların ayrılması | Geçti |
+
+## Çok sektörlü yemek modülü
+
+| Senaryo | Sonuç |
+|---|---|
+| 1. Birden çok sektör seçme | Geçti (kayıt ekranında tarayıcıda) |
+| 2. Sonradan sektör ekleme | Geçti (tarayıcıda) |
+| 3. Çiğ köfte kategorisi | Geçti |
+| 4. Döner kategorisi | Geçti |
+| 5. Aynı işletmede çiğ köfte ve döner | Geçti, ortak kategori iki kez açılmaz |
+| 6. Gramaj ve porsiyon fiyatı | Geçti |
+| 7. Ücretli ve ücretsiz ekstralar | Geçti, zorunlu ve en çok seçim dahil |
+| 8. Menü satışında stok | Geçti, içindekiler ve malzemeleri düşer |
+| 9. Reçeteye göre malzeme tüketimi | Geçti, boy, verim ve tartım farkı dahil |
+| 10. Sipariş notu mutfakta | Geçti (tarayıcıda) |
+| 11. Paket servis ve gel-al | Geçti |
+| 12. Masa siparişi | Geçti (karekod, garson onayı, hesap kapatma, tarayıcıda) |
+| 13. Mobil işletme yönetimi | Panel sayfaları telefon genişliğinde denetlendi. Android uygulaması gerçek telefonda denenmedi |
+| 14. İşletmelerin ürün ve reçetelerinin karışmaması | Geçti |
+| 15. Sektör değişince eski kayıtlar | Geçti, ürün ve siparişler kalır |
+
+Ayrıca sınandı: son malzeme için aynı anda gelen iki siparişten yalnız biri geçer; hazırlık başladıktan sonra iptalde malzeme stoka dönmez, fire yazılır; bilinmeyen alerjen güvenli gösterilmez; çakışan rezervasyon onaylanmaz.
 
 ## Satış istatistikleri
 
@@ -151,4 +174,5 @@ Gerçek e-posta, SMS, tarayıcı ve Android bildirimi gönderilmedi.
 6. **Fotoğraflar veritabanında tutulur.** Kurulumu kolaylaştırır; çok sayıda işletmede ayrı bir dosya deposuna taşınması gerekir.
 7. **Yük testi yapılmadı.** Yüzlerce işletmeyle eşzamanlı kullanım ölçülmedi.
 8. **Tek seferlik bir donma görüldü.** Deneme veritabanıyla (PGlite) bir ekran testinde sunucu yanıt vermeyi bıraktı. Nedeni kesinleşmedi; iç içe veritabanı işlemini engelleyen koruma eklendi ve sonraki yinelemelerde tekrarlamadı. PGlite yalnızca deneme içindir.
-9. **Örnek mağazada gerçek fotoğraf yok.** Fotoğrafsız üründe çizim görünür.
+9. **Yemek modülünün sınırları.** Kilogramla satılan ürüne ücretli seçenek bağlanamaz. Stoka bağlanmamış bir seçeneğin maliyeti kâra yansımaz. Zorunlu seçimi olan ürün düzenli siparişe eklenemez. Rezervasyon yanıtı müşterinin açtığı sayfada görünür, SMS gitmez. Mutfak ekranının sesli uyarısı her cihazda bir kez elle açılır.
+10. **Örnek mağazada gerçek fotoğraf yok.** Fotoğrafsız üründe çizim görünür.

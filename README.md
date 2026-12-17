@@ -1,6 +1,6 @@
 # GURME PRO
 
-Gurme market, şarküteri, kasap ve yöresel ürün dükkânları için çok işletmeli online mağaza, sipariş, depo ve işletme yönetimi. Bir kez kurulur, her işletme kendi adı, rengi ve mağazasıyla çalışır.
+Çiğ köfteci, dönerci, restoran, kafe, fırın, kasap, gurme market ve diğer yiyecek içecek işletmeleri için çok işletmeli online mağaza, sipariş, depo ve işletme yönetimi. Bir kez kurulur, her işletme kendi adı, rengi ve mağazasıyla çalışır.
 
 ## Bilgisayarda denemek
 
@@ -17,12 +17,14 @@ Bütün deneme hesaplarının şifresi: **GurmeDeneme2026**
 |---|---|
 | `a@deneme.local` | Anadolu Sofrası sahibi, en dolu örnek (Kurumsal paket) |
 | `b@deneme.local`, `c@deneme.local` | Diğer iki işletme |
+| `usta@deneme.local` | Dürümcü: mutfak, masalar, reçeteler, menüler |
+| `mutfak@deneme.local`, `bar@deneme.local`, `garson@deneme.local` | Dürümcünün mutfak personeli ve garsonu |
 | `d@deneme.local` | Onay bekleyen yeni işletme |
 | `siparis@deneme.local`, `urun@deneme.local` | Kısıtlı personel hesapları |
 | `yonetim@deneme.local` | Platform yöneticisi (`/yonetim`) |
 | `musteri@deneme.local` | Müşteri: `/magaza/gurme-a/hesap` |
 
-Örnek mağazalar: `/magaza/gurme-a`, `/magaza/gurme-b`, `/magaza/sarkuteri-c`. Bütün işletme, fiyat, sipariş ve yorumlar uydurmadır. Baştan başlamak için uygulamayı kapatıp `.data` klasörünü silin.
+Örnek mağazalar: `/magaza/gurme-a`, `/magaza/gurme-b`, `/magaza/sarkuteri-c`, `/magaza/durumcu-d`. Bütün işletme, fiyat, sipariş ve yorumlar uydurmadır. Baştan başlamak için uygulamayı kapatıp `.data` klasörünü silin.
 
 ## Belgeler
 

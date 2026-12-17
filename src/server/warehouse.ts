@@ -2,6 +2,7 @@
 // Çıkış yapan her işlem önce depo satırını kilitler; böylece eşzamanlı sipariş, transfer ve çıkışlar aynı ürünü iki kez kullanamaz.
 import { AppError, isUuid, type Tx } from './db';
 import { emitBusiness, emitCustomer } from './notify';
+import { refreshCosts } from './food';
 import { addDays, fmtDay, fmtQty, today, UNITS, type Unit } from '@/lib/domain';
 
 export interface Who { id?: string | null; name: string; branchId?: string | null; warehouses?: string[] | null }
@@ -89,7 +90,7 @@ export async function receiveGoods(t: Tx, tenantId: string, w: Who, r: Receipt):
     const qty = toBase(l.qty, l.unit ?? '', p, packs);
     const batchId = await batchFor(t, tenantId, p, { lot: l.lot, producedOn: l.producedOn || null, expiresOn: l.expiresOn || null, producer: l.producer, supplierId: r.supplierId ?? null, unitCost: l.unitCost ?? null });
     await post(t, tenantId, w, { warehouseId: wh.id, batchId, productId: p.id, variantId: p.variantId, delta: qty, kind: 'giris', reason: r.purchaseId ? 'satın alma' : 'alış', unitCost: l.unitCost, refType: 'giris', refId: rec.id, day, note: r.note });
-    if (l.unitCost != null && r.updateCost !== false) await t.q(p.variantId ? 'update product_variants set cost=$2 where id=$1' : 'update products set cost=$2 where id=$1', [p.variantId ?? p.id, l.unitCost]);
+    if (l.unitCost != null && r.updateCost !== false) { await t.q(p.variantId ? 'update product_variants set cost=$2 where id=$1' : 'update products set cost=$2 where id=$1', [p.variantId ?? p.id, l.unitCost]); await refreshCosts(t, [p.id]); }
     await afterChange(t, tenantId, p.id, p.variantId);
   }
   return rec.id;
@@ -145,33 +146,41 @@ export async function adjustTo(t: Tx, tenantId: string, w: Who, i: { warehouseId
 // ───────── Online sipariş ─────────
 /** Sipariş anında stok ayrılır: depodan çıkmaz ama başka müşteriye de satılamaz. Depolar öncelik sırasıyla kullanılır. */
 export async function lockBranchStock(t: Tx, branchId: string) { await t.q('select 1 from warehouses where branch_id=$1 order by id for update', [branchId]); }
-export async function reserve(t: Tx, tenantId: string, branchId: string, o: { orderId: string; itemId: string; productId: string; variantId: string | null; qty: number; name: string }) {
-  let left = o.qty;
+export async function reserve(t: Tx, tenantId: string, branchId: string, o: { orderId: string; itemId: string; productId: string; variantId: string | null; qty: number; name: string; made?: boolean }) {
+  let left = r3(o.qty); if (left <= 0) return;
   for (const s of await t.q(`select s.warehouse_id, s.sellable::float8 as q from stock_status s join warehouses w on w.id=s.warehouse_id where s.branch_id=$1 and s.sells and s.product_id=$2 and s.variant_id is not distinct from $3::uuid and s.sellable>0 order by w.priority, w.created_at`, [branchId, o.productId, o.variantId])) {
     if (left <= 1e-9) break;
     const q = r3(Math.min(left, s.q)); left = r3(left - q);
-    await t.q('insert into stock_reservations(tenant_id,order_id,order_item_id,warehouse_id,product_id,variant_id,qty) values ($1,$2,$3,$4,$5,$6,$7)', [tenantId, o.orderId, o.itemId, s.warehouse_id, o.productId, o.variantId, q]);
+    await t.q('insert into stock_reservations(tenant_id,order_id,order_item_id,warehouse_id,product_id,variant_id,qty,component) values ($1,$2,$3,$4,$5,$6,$7,$8)', [tenantId, o.orderId, o.itemId, s.warehouse_id, o.productId, o.variantId, q, !!o.made]);
   }
   if (left > 1e-9) throw new AppError(`${o.name}: stok yetersiz.`);
 }
-/** Onayda rezervasyon gerçek çıkışa dönüşür (FEFO). */
-export async function consumeReservations(t: Tx, tenantId: string, orderId: string, w: Who) {
-  const rs = await t.q(`select r.*, r.qty::float8 as qty, p.name, p.unit from stock_reservations r join products p on p.id=r.product_id where r.order_id=$1 and r.status='aktif' order by r.warehouse_id, r.id`, [orderId]);
+/** Rezervasyon gerçek çıkışa dönüşür (FEFO). Hazır ürün onayda, reçete malzemesi hazırlık başlayınca (made) çıkar. */
+export async function consumeReservations(t: Tx, tenantId: string, orderId: string, w: Who, made = false) {
+  const rs = await t.q(`select r.*, r.qty::float8 as qty, p.name, p.unit from stock_reservations r join products p on p.id=r.product_id where r.order_id=$1 and r.status='aktif' and r.component=$2 order by r.warehouse_id, r.id`, [orderId, made]);
   for (const id of new Set(rs.map((r) => r.warehouse_id))) await t.q('select 1 from warehouses where id=$1 for update', [id]);
   for (const r of rs) {
     await t.q(`update stock_reservations set status='kullanildi', closed_at=now() where id=$1`, [r.id]);
-    await takeFefo(t, tenantId, w, { warehouseId: r.warehouse_id, productId: r.product_id, variantId: r.variant_id, qty: r.qty, kind: 'siparis', reason: 'online sipariş', refType: 'siparis', refId: orderId, note: r.order_item_id, label: r.name, unit: r.unit, keepReserved: false });
+    await takeFefo(t, tenantId, w, { warehouseId: r.warehouse_id, productId: r.product_id, variantId: r.variant_id, qty: r.qty, kind: 'siparis', reason: made ? 'reçete' : 'online sipariş', refType: 'siparis', refId: orderId, note: r.order_item_id, label: r.name, unit: r.unit, keepReserved: false });
     await afterChange(t, tenantId, r.product_id, r.variant_id);
   }
 }
 export async function releaseOrderStock(t: Tx, tenantId: string, orderId: string, w: Who) {
   for (const r of await t.q(`update stock_reservations set status='birakildi', closed_at=now() where order_id=$1 and status='aktif' returning product_id, variant_id`, [orderId])) await afterChange(t, tenantId, r.product_id, r.variant_id);
   await returnToBatches(t, tenantId, w, orderId, null, Infinity, 'sipariş iptali');
+  // Mutfakta kullanılmış malzeme stoğa geri gelmez; fire kaydı olarak görünür.
+  for (const m of await t.q(`select m.warehouse_id, m.batch_id, m.product_id, m.variant_id, m.note, (-sum(m.delta))::float8 as out, min(m.unit_cost) as uc, p.unit, p.cost from stock_movements m join products p on p.id=m.product_id where m.ref_type='siparis' and m.ref_id=$1 and ${MADE} group by 1,2,3,4,5,p.unit,p.cost having sum(m.delta)<0`, [orderId])) {
+    const b = { warehouseId: m.warehouse_id, batchId: m.batch_id, productId: m.product_id, variantId: m.variant_id, unitCost: m.uc }, q = r3(m.out);
+    await post(t, tenantId, w, { ...b, delta: q, kind: 'siparis_iade', reason: 'fireye aktarım', refType: 'siparis', refId: orderId, note: m.note });
+    await post(t, tenantId, w, { ...b, delta: -q, kind: 'fire', reason: 'iptal edilen sipariş', note: 'Hazırlığı başlamış siparişin malzemesi' });
+    await wasteRow(t, tenantId, w, { warehouseId: m.warehouse_id, p: { id: m.product_id, variantId: m.variant_id, unit: m.unit, cost: m.cost }, batchId: m.batch_id, qty: q, kind: 'diger', note: 'Hazırlığı başlamış sipariş iptal edildi' });
+  }
 }
+const MADE = `exists (select 1 from order_item_components c where c.order_item_id::text=m.note and c.product_id=m.product_id and c.made)`;
 /** Siparişten çıkan miktarı, çıktığı partilere geri koyar. */
-async function returnToBatches(t: Tx, tenantId: string, w: Who, orderId: string, itemId: string | null, max: number, reason: string) {
+async function returnToBatches(t: Tx, tenantId: string, w: Who, orderId: string, itemId: string | null, max: number, reason: string, only?: { productId: string; variantId: string | null }) {
   let left = max;
-  for (const m of await t.q(`select warehouse_id, batch_id, product_id, variant_id, note, (-sum(delta))::float8 as out, min(unit_cost) as uc from stock_movements where ref_type='siparis' and ref_id=$1 and ($2::text is null or note=$2::text) group by 1,2,3,4,5 having sum(delta)<0`, [orderId, itemId])) {
+  for (const m of await t.q(`select warehouse_id, batch_id, product_id, variant_id, note, (-sum(delta))::float8 as out, min(unit_cost) as uc from stock_movements m where ref_type='siparis' and ref_id=$1 and ($2::text is null or note=$2::text) and ($3::uuid is null or (product_id=$3::uuid and variant_id is not distinct from $4::uuid)) and ($3::uuid is not null or not ${MADE}) group by 1,2,3,4,5 having sum(delta)<0`, [orderId, itemId, only?.productId ?? null, only?.variantId ?? null])) {
     if (left <= 1e-9) break;
     const q = r3(Math.min(left, m.out)); left = r3(left - q);
     await post(t, tenantId, w, { warehouseId: m.warehouse_id, batchId: m.batch_id, productId: m.product_id, variantId: m.variant_id, delta: q, kind: 'siparis_iade', reason, unitCost: m.uc, refType: 'siparis', refId: orderId, note: m.note });
@@ -180,16 +189,16 @@ async function returnToBatches(t: Tx, tenantId: string, w: Who, orderId: string,
   return max === Infinity ? 0 : r3(max - left);
 }
 /** Tartım farkı: rezervasyon aşamasındaysa rezervasyon, çıkış yapılmışsa hareket düzeltilir. */
-export async function adjustOrderItem(t: Tx, tenantId: string, w: Who, o: { orderId: string; itemId: string; branchId: string; productId: string; variantId: string | null; from: number; to: number; name: string; unit: Unit }) {
+export async function adjustOrderItem(t: Tx, tenantId: string, w: Who, o: { orderId: string; itemId: string; branchId: string; productId: string; variantId: string | null; from: number; to: number; name: string; unit: Unit; made?: boolean }) {
   const d = r3(o.to - o.from); if (!d) return;
   await lockBranchStock(t, o.branchId);
-  const res = await t.q(`select id, qty::float8 as qty from stock_reservations where order_item_id=$1 and status='aktif' order by qty desc`, [o.itemId]);
+  const res = await t.q(`select id, qty::float8 as qty from stock_reservations where order_item_id=$1 and product_id=$2 and variant_id is not distinct from $3::uuid and status='aktif' order by qty desc`, [o.itemId, o.productId, o.variantId]);
   if (res.length) {
-    if (d > 0) return reserve(t, tenantId, o.branchId, { orderId: o.orderId, itemId: o.itemId, productId: o.productId, variantId: o.variantId, qty: d, name: o.name });
+    if (d > 0) return reserve(t, tenantId, o.branchId, { orderId: o.orderId, itemId: o.itemId, productId: o.productId, variantId: o.variantId, qty: d, name: o.name, made: o.made });
     let left = -d; for (const r of res) { if (left <= 1e-9) break; const q = Math.min(left, r.qty); left = r3(left - q); if (r3(r.qty - q) <= 0) await t.q(`update stock_reservations set status='birakildi', closed_at=now() where id=$1`, [r.id]); else await t.q('update stock_reservations set qty=$2 where id=$1', [r.id, r3(r.qty - q)]); }
     return;
   }
-  if (d < 0) { await returnToBatches(t, tenantId, w, o.orderId, o.itemId, -d, 'tartım farkı'); return; }
+  if (d < 0) { await returnToBatches(t, tenantId, w, o.orderId, o.itemId, -d, 'tartım farkı', { productId: o.productId, variantId: o.variantId }); return; }
   let left = d;
   for (const s of await t.q(`select warehouse_id, sellable::float8 as q from stock_status where branch_id=$1 and sells and product_id=$2 and variant_id is not distinct from $3::uuid and sellable>0`, [o.branchId, o.productId, o.variantId])) {
     if (left <= 1e-9) break; const q = r3(Math.min(left, s.q)); left = r3(left - q);
@@ -379,12 +388,12 @@ export async function dashboard(t: Tx, ids: string[]) {
 export async function stockValue(t: Tx, ids: string[]) {
   return (await t.one(`select coalesce(sum(i.qty * b.unit_cost / (case when p.unit in ('gram','ml') then 100 else 1 end)),0)::float8 as value, count(*) filter (where b.unit_cost is null)::int as missing, count(*)::int as n from warehouse_inventory i join stock_batches b on b.id=i.batch_id join products p on p.id=i.product_id where i.qty>0 and i.warehouse_id = any($1::uuid[])`, [ids]))!;
 }
-export const stockTable = (t: Tx, ids: string[], o: { q?: string; warehouseId?: string; only?: string } = {}) => t.q(`select p.id, p.name, p.art, p.unit, p.unit_label, p.barcode, p.track_stock, c.name as category, v.id as variant_id, v.name as variant, w.id as warehouse_id, w.name as warehouse, coalesce(s.on_hand,0)::float8 as on_hand, coalesce(s.expired,0)::float8 as expired, coalesce(s.reserved,0)::float8 as reserved, coalesce(s.sellable,0)::float8 as sellable,
+export const stockTable = (t: Tx, ids: string[], o: { q?: string; warehouseId?: string; only?: string; kind?: string } = {}) => t.q(`select p.id, p.name, p.kind, p.art, p.unit, p.unit_label, p.barcode, p.track_stock, c.name as category, v.id as variant_id, v.name as variant, w.id as warehouse_id, w.name as warehouse, coalesce(s.on_hand,0)::float8 as on_hand, coalesce(s.expired,0)::float8 as expired, coalesce(s.reserved,0)::float8 as reserved, coalesce(s.sellable,0)::float8 as sellable,
     l.min_qty::float8 as min, l.max_qty::float8 as max, loc.code as location, (select media_id from product_images m where m.product_id=p.id order by position, id limit 1) as image
   from products p cross join warehouses w left join categories c on c.id=p.category_id left join product_variants v on v.product_id=p.id and v.active left join stock_status s on s.warehouse_id=w.id and s.product_id=p.id and s.variant_id is not distinct from v.id left join warehouse_levels l on l.warehouse_id=w.id and l.product_id=p.id and l.variant_id is not distinct from v.id left join warehouse_locations loc on loc.id=l.location_id
-  where p.status<>'archived' and p.track_stock and w.active and ${SCOPE(1)} and ($2::uuid is null or w.id=$2::uuid) and ($3='' or position(tr_fold($3) in tr_fold(p.name))>0 or p.barcode=$3)
+  where p.status<>'archived' and p.track_stock and ($5='' or p.kind=$5) and w.active and ${SCOPE(1)} and ($2::uuid is null or w.id=$2::uuid) and ($3='' or position(tr_fold($3) in tr_fold(p.name))>0 or p.barcode=$3)
     and (coalesce(s.on_hand,0)>0 or l.min_qty is not null or w.sells) and ($4='' or ($4='kritik' and l.min_qty>0 and coalesce(s.on_hand,0)-coalesce(s.expired,0) < l.min_qty) or ($4='tukendi' and coalesce(s.on_hand,0)-coalesce(s.expired,0)<=0))
-  order by p.name, v.name, w.priority limit 500`, [ids, o.warehouseId || null, o.q ?? '', o.only ?? '']);
+  order by p.name, v.name, w.priority limit 500`, [ids, o.warehouseId || null, o.q ?? '', o.only ?? '', o.kind ?? '']);
 export const movements = (t: Tx, ids: string[], o: { from: string; to: string; warehouseId?: string | null; kind?: string; productId?: string | null; limit?: number }) => t.q(`select m.*, m.delta::float8 as delta, p.name, p.unit, p.unit_label, v.name as variant, w.name as warehouse, b.lot, b.expires_on from stock_movements m join warehouses w on w.id=m.warehouse_id join products p on p.id=m.product_id left join product_variants v on v.id=m.variant_id join stock_batches b on b.id=m.batch_id
   where ${SCOPE(1)} and m.day between $2 and $3 and ($4::uuid is null or m.warehouse_id=$4::uuid) and ($5='' or m.kind=$5) and ($6::uuid is null or m.product_id=$6::uuid) order by m.id desc limit ${o.limit ?? 300}`, [ids, o.from, o.to, o.warehouseId || null, o.kind ?? '', o.productId || null]);
 export const expiring = (t: Tx, ids: string[], days: number) => t.q(`select i.warehouse_id, i.batch_id, i.product_id, i.variant_id, i.qty::float8 as qty, b.lot, b.expires_on, (b.expires_on - $3::date)::int as left, p.name, p.unit, p.unit_label, v.name as variant, w.name as warehouse from warehouse_inventory i join stock_batches b on b.id=i.batch_id join products p on p.id=i.product_id left join product_variants v on v.id=i.variant_id join warehouses w on w.id=i.warehouse_id where i.qty>0 and ${SCOPE(1)} and b.expires_on <= $3::date + $2::int order by b.expires_on, p.name`, [ids, days, today()]);

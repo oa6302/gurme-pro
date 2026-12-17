@@ -1,8 +1,8 @@
 'use server';
 import { after } from 'next/server';
 import { AppError, isUuid, withTenant } from '@/server/db';
-import { branchOf, clientIp, customer, ensureCartToken, f, rateLimit, setBranchCookie, setCustomerCookie, setTrack, storeAct, trackOf, cartToken, run } from '@/server/web';
-import { addToCart, customerCancel, ensureCart, placeOrder, quote, readCart, reorder, reschedule } from '@/server/orders';
+import { setTable, tableOf, branchOf, clientIp, customer, ensureCartToken, f, rateLimit, setBranchCookie, setCustomerCookie, setTrack, storeAct, trackOf, cartToken, run } from '@/server/web';
+import { addToCart, customerCancel, ensureCart, placeOrder, quote, readCart, reorder, reschedule, stockClash } from '@/server/orders';
 import { anonymizeCustomer, loginCustomer, registerCustomer } from '@/server/customers';
 import { CUST_PREFS, startReset, setMarketing, unsubscribeValid } from '@/server/notify';
 import { sha, hashPassword, assertPassword } from '@/server/crypto';
@@ -20,7 +20,7 @@ import { qtyValid } from '@/lib/domain';
 const tx = withTenant;
 export const addItem = storeAct(async (s, fd) => {
   const tk = await ensureCartToken(s), b = await branchOf(s);
-  await tx(s.id, async (t) => addToCart(t, s.id, await ensureCart(t, s.id, tk, b.id), { productId: f.s(fd, 'product'), variantId: f.id(fd, 'variant'), qty: Number(fd.get('qty')) }));
+  await tx(s.id, async (t) => addToCart(t, s.id, await ensureCart(t, s.id, tk, b.id), { productId: f.s(fd, 'product'), variantId: f.id(fd, 'variant'), qty: Number(fd.get('qty')), options: fd.has('options') ? f.json<string[]>(fd, 'options').filter(isUuid).slice(0, 60) : undefined, note: f.s(fd, 'note', 200) }));
   const k = await trackOf(s); if (k) await tx(s.id, (t) => trackEvent(t, s.id, k, 'sepet'));
   return { message: 'Sepete eklendi.' };
 });
@@ -30,8 +30,7 @@ export const setQty = storeAct(async (s, fd) => {
     if (!(q > 0)) { await t.q('delete from cart_items i using carts c where c.id=i.cart_id and c.token_hash=$1 and i.id=$2', [sha(tk), id]); return; }
     const l = (await readCart(t, tk, '')).lines.find((x) => x.id === id); if (!l) throw new AppError('Ürün sepetinizde yok.');
     if (!qtyValid(q, l.product.min_qty, l.product.step)) throw new AppError('Bu miktar seçilemez.');
-    const st = l.variantId ? l.product.variants.find((v) => v.id === l.variantId)?.stock : l.product.stock; if (st != null && q > st && q > l.qty) throw new AppError('Stokta bu kadar yok.');
-    await t.q('update cart_items set qty=$2 where id=$1', [id, q]);
+    await t.q('update cart_items set qty=$2 where id=$1', [id, q]); const c = q > l.qty ? stockClash((await readCart(t, tk, '')).lines, id) : ''; if (c) throw new AppError(c);
   });
 });
 export const setNote = storeAct(async (s, fd) => { const tk = await cartToken(s), id = f.id(fd, 'line'); if (tk && id) await tx(s.id, (t) => t.q('update cart_items i set note=$3 from carts c where c.id=i.cart_id and c.token_hash=$1 and i.id=$2', [sha(tk), id, f.s(fd, 'note', 200)])); return { message: 'Notunuz kaydedildi.' }; });
@@ -48,11 +47,13 @@ export const chooseBranch = storeAct(async (s, fd) => {
 });
 export const checkout = storeAct(async (s, fd) => {
   await rateLimit(`siparis:${s.id}:${await clientIp()}`, 15, 60);
-  const tk = await cartToken(s), c = await customer(s); if (!tk) throw new AppError('Sepetiniz boş.');
-  const o = await placeOrder(s.id, { cartToken: tk, idempotencyKey: f.s(fd, 'key', 80), expectedTotal: Number(fd.get('expected')), method: f.s(fd, 'method') as any, zoneId: f.id(fd, 'zone'), day: f.s(fd, 'day'), slotId: f.s(fd, 'slot'), name: f.s(fd, 'name', 100), phone: f.s(fd, 'phone', 30), email: f.s(fd, 'email', 150), address: f.s(fd, 'address', 400), addressNote: f.s(fd, 'addressNote', 300), note: f.s(fd, 'note', 500), payMethod: f.s(fd, 'pay'), consent: f.b(fd, 'consent'), customerId: c?.id, whatsapp: f.b(fd, 'wa'), point: parsePoint(f.s(fd, 'point', 60)), link: await trackOf(s) });
+  const tk = await cartToken(s), c = await customer(s); if (!tk) throw new AppError('Sepetiniz boş.'); const masa = f.b(fd, 'masa') ? await tableOf(s) : null; if (f.b(fd, 'masa') && !masa) throw new AppError('Masa bilgisi düştü. Masadaki karekodu yeniden okutun.');
+  const o = await placeOrder(s.id, { cartToken: tk, idempotencyKey: f.s(fd, 'key', 80), expectedTotal: Number(fd.get('expected')), method: masa ? 'masa' : (f.s(fd, 'method') as any), tableId: masa?.id, people: Number(fd.get('people')) || null, asap: f.b(fd, 'asap'), allergyNote: f.s(fd, 'allergy', 300), packaging: fd.getAll('pack').map(String), zoneId: f.id(fd, 'zone'), day: f.s(fd, 'day'), slotId: f.s(fd, 'slot'), name: f.s(fd, 'name', 100), phone: f.s(fd, 'phone', 30), email: f.s(fd, 'email', 150), address: f.s(fd, 'address', 400), addressNote: f.s(fd, 'addressNote', 300), note: f.s(fd, 'note', 500), payMethod: f.s(fd, 'pay'), consent: f.b(fd, 'consent'), customerId: c?.id, whatsapp: f.b(fd, 'wa'), point: parsePoint(f.s(fd, 'point', 60)), link: await trackOf(s) });
   if (c && f.b(fd, 'saveAddress') && f.s(fd, 'address')) await tx(s.id, async (t) => { if (!(await t.one('select 1 from customer_addresses where customer_id=$1 and line=$2', [c.id, f.s(fd, 'address', 400)]))) await t.q('insert into customer_addresses(tenant_id,customer_id,title,line,note) values ($1,$2,$3,$4,$5)', [s.id, c.id, 'Adres', f.s(fd, 'address', 400), f.s(fd, 'addressNote', 300)]); });
   return { redirect: `${s.base}/siparis/${o.token}?yeni=1` };
 });
+export const leaveTable = storeAct(async (s) => { await setTable(s, null); return { message: 'Masa siparişinden çıktınız.' }; });
+export const bookTable = storeAct(async (s, fd) => { await rateLimit(`rezervasyon:${s.id}:${await clientIp()}`, 6, 60); const { book } = await import('@/server/kitchen'), k = await tx(s.id, (t) => book(t, s.id, { branchId: f.s(fd, 'branch'), name: f.s(fd, 'name', 100), phone: f.s(fd, 'phone', 30), day: f.s(fd, 'day', 10), time: f.s(fd, 'time', 5), people: Number(fd.get('people')), note: f.s(fd, 'note', 300) })); return { redirect: `${s.base}/rezervasyon?r=${k}` }; });
 export const cancelOrder = storeAct(async (s, fd) => { await tx(s.id, (t) => customerCancel(t, s.id, f.s(fd, 'token'))); return { message: 'Siparişiniz iptal edildi.' }; });
 export const moveOrder = storeAct(async (s, fd) => { const [day, slot] = f.s(fd, 'when').split('|'); await tx(s.id, (t) => reschedule(t, s.id, f.s(fd, 'token'), day, slot)); return { message: 'Teslimat zamanınız değiştirildi.' }; });
 export const orderAgain = storeAct(async (s, fd) => {

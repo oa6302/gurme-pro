@@ -9,17 +9,19 @@ import { deliveryStats } from './couriers';
 import { reviewStats, SUB } from './reviews';
 import { claimStats, KIND } from './claims';
 import { priceTable, ROUND } from './pricing';
+import { FOOD_TOOLS } from './food-advisor';
 import { recurringStats } from './recurring';
 import { linkStats } from './social';
 import { PLATFORMS } from '@/lib/share';
 import { addDays, fmtDay, fmtQty, fmtTime, money, today, type Unit } from '@/lib/domain';
 void ROUND;
 export interface Block { title: string; lines: string[]; table?: { head: string[]; rows: string[][] }; chart?: { kind: 'bar' | 'line' | 'hbar'; name: string; data: any[] }; basis: string; sources: string; missing: string[]; forecast?: boolean; actions: { label: string; href: string; perm: string }[] }
-interface Env { t: Tx; branchId: string | null; perms: Set<string>; now: Date; per: A.PeriodKind }
+export interface Env { t: Tx; branchId: string | null; perms: Set<string>; now: Date; per: A.PeriodKind }
 const P = (n: number | null) => (n == null ? 'karşılaştırılacak veri yok' : `yüzde ${Math.abs(Math.round(n * 10) / 10).toString().replace('.', ',')} ${n >= 0 ? 'arttı' : 'azaldı'}`), L = (n: number) => money(Math.round(n)), D = (d: string) => fmtDay(d, { day: 'numeric', month: 'long' }), R = (n: number) => Math.round(n * 10) / 10, Q = (n: number, u: Unit, l: string) => fmtQty(R(n), u, l), pc = (n: number) => `%${R(n).toString().replace('.', ',')}`;
-type Tool = { name: string; perm: string; desc: string; match: RegExp; run: (e: Env) => Promise<Block> };
+export type Tool = { name: string; perm: string; desc: string; match: RegExp; run: (e: Env) => Promise<Block> };
 const span = (e: Env) => { const p = A.period(e.per, e.now); return { ...p, txt: p.from === p.to ? D(p.from) : `${D(p.from)} – ${D(p.to)}` }; };
 export const TOOLS: Tool[] = [
+  ...FOOD_TOOLS,
   { name: 'satis_ozeti', perm: 'rapor', desc: 'Dönem cirosu, sipariş sayısı, ortalama sepet, önceki dönemle karşılaştırma, en çok satan ürün ve kategoriler', match: /(satis|ciro|siparis say|sepet|nasil gid|ne kadar sat|performans)/, async run(e) {
     const p = span(e), f = { branchId: e.branchId }, c = await A.comparison(e.t, e.per, e.now, f) as any, cur = await A.totals(e.t, p.from, p.to, f), ps = A.sortProducts(await A.productStats(e.t, p.from, p.to, f), 'ciro').filter((x) => x.revenue > 0), cs = (await A.categoryStats(e.t, p.from, p.to, f)).filter((x) => x.revenue > 0), pv = c.prev ?? c.previous, ch = A.change(cur.revenue, pv?.revenue ?? 0);
     return { title: `${p.name} satışlarınız`, lines: cur.orders ? [`${p.name} ${L(cur.revenue)} satış cirosu (teslimat ücretleri dahil) ve ${cur.orders} sipariş var. Ortalama sepet ${L(cur.basket)}.`, pv?.revenue ? `${p.prevName} aynı döneme göre ciro ${P(ch)} (${L(pv.revenue)}).` : `${p.prevName} aynı döneme ait satış olmadığı için karşılaştırma yapılamadı.`, ...(ps[0] ? [`En çok gelir getiren ürün ${ps[0].name} (${L(ps[0].revenue)}), kategori ${cs[0]?.name ?? '-'} (${L(cs[0]?.revenue ?? 0)}).`] : [])] : [`${p.name} henüz satış kaydı yok.`], table: ps.length ? { head: ['Ürün', 'Miktar', 'Ciro'], rows: ps.slice(0, 8).map((x) => [x.name, Q(x.qty, x.unit, x.unit_label), L(x.revenue)]) } : undefined, chart: p.from !== p.to ? { kind: e.per === 'yil' ? 'line' : 'bar', name: `${p.name} günlük satış`, data: await A.dailySeries(e.t, p.from, p.to, f) } : undefined, basis: `${p.txt}, karşılaştırma ${D(p.prevFrom)} – ${D(p.prevTo)}`, sources: 'Siparişler (iptal ve iade hariç)', missing: [], actions: [{ label: 'Satış raporunu aç', href: '/panel/istatistik', perm: 'rapor' }] }; } },
@@ -62,7 +64,7 @@ export const periodOf = (q: string): A.PeriodKind | null => { const f = fold(q);
 const GENERAL = /(sorunlar|ne yapabilir|satislarimi artir|oneri|genel durum|isletmem)/;
 export function pick(q: string, perms: Set<string>): { tools: Tool[]; denied: boolean } {
   const f = fold(q), can = TOOLS.filter((t) => perms.has(t.perm)); if (GENERAL.test(f) && !/kampanya/.test(f)) { const k = can.filter((t) => ['dusen_urunler', 'stok_ihtiyaci', 'fiyat_gozden_gecirme', 'sikayet', 'teslimat'].includes(t.name)); return { tools: k.slice(0, 4), denied: false }; }
-  const score = (t: Tool) => { const m = f.match(new RegExp(t.match.source, 'g')); return m ? m.reduce((a, x) => a + x.length, 0) + (['kar_analizi', 'satis_tahmini', 'gunler', 'dusen_urunler', 'yarin', 'sikayet', 'fiyat_gozden_gecirme', 'kampanya'].includes(t.name) ? 4 : 0) : 0; }, all = TOOLS.map((t) => ({ t, s: score(t) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s); if (!all.length) return { tools: [], denied: false };
+  const score = (t: Tool) => { const m = f.match(new RegExp(t.match.source, 'g')); return m ? m.reduce((a, x) => a + x.length, 0) + (['kar_analizi', 'satis_tahmini', 'gunler', 'dusen_urunler', 'yarin', 'sikayet', 'fiyat_gozden_gecirme', 'kampanya', 'fire_analizi', 'hammadde'].includes(t.name) ? 4 : ['menu_kari', 'uretim_plani'].includes(t.name) ? 10 : 0) : 0; }, all = TOOLS.map((t) => ({ t, s: score(t) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s); if (!all.length) return { tools: [], denied: false };
   const top = all[0]; return perms.has(top.t.perm) ? { tools: [top.t], denied: false } : { tools: all.filter((x) => perms.has(x.t.perm)).slice(0, 1).map((x) => x.t), denied: true };
 }
 export const aiReady = () => !!process.env.ANTHROPIC_API_KEY;

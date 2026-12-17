@@ -10,6 +10,20 @@ Panel: `/panel`. Telefonda alttaki çubuktan Bakış, Sipariş, Ürün, Depo ve 
 4. **Ayarlar:** telefon, adres, vergi bilgileri, ödeme yöntemleri.
 5. **Depo yönetimi → Ürün girişi:** elinizdeki stoğu girin.
 
+Yiyecek satıyorsanız önce **İş kolum** ekranında ne sattığınızı işaretleyin; kategoriler ve örnek seçenekler buna göre açılır.
+
+## Yemek işletmesi
+
+- **İş kolum:** birden çok iş kolu seçebilir, sonra değiştirebilirsiniz. Çıkardığınız iş kolunun ürünleri ve siparişleri silinmez.
+- **Ürünler → Seçenekler ve ekstralar:** acı seviyesi, içindekiler, ekstra gibi sorular. En az ve en çok kaç seçim yapılacağını, fiyat farkını ve gerekiyorsa stoktan düşecek malzemeyi girin. Grubu ürün sayfasından ürüne bağlayın.
+- **Ürünler → Malzemeler:** lavaş, et, yeşillik gibi satılmayan stok. Alış fiyatını girin, stoğunu depodan ekleyin.
+- **Reçete:** ürün sayfasında hangi malzemeden ne kadar gittiğini yazın. Maliyet ve kaç adet hazırlanabileceği hesaplanır.
+- **Menü:** **Ürünler → Menü oluştur** ile içindekileri belirleyin. Satılınca her parçanın stoğu düşer.
+- **Alerjenler:** her alerjen için var, yok veya bilinmiyor işaretlenir. Bilinmeyen, müşteriye açıkça bilinmiyor diye gösterilir.
+- **Mutfak:** siparişler Yeni, Onaylanan, Hazırlanan, Hazır sırasıyla ilerler. Cihazda bir kez **Sesli uyarıyı aç** deyin. İstasyon tanımlarsanız personel yalnız kendi istasyonunu görür.
+- **Masalar:** masa tanımlayın, karekodu yazdırın. Müşteri okutup sipariş verir, siz onaylarsınız; siparişler tek hesapta toplanır. Servis bitmeden hesap kapanmaz.
+- **İptal:** hazırlık başlamadan iptal edilirse malzeme serbest kalır. Başladıktan sonra malzeme geri gelmez, fire yazılır.
+
 ## Fotoğraflar
 
 - **Ekleme:** ürünü açın, **Fotoğraf ekle** ile seçin veya telefonda **Fotoğraf çek** deyin. Büyük fotoğraf yüklenmeden önce küçültülür.

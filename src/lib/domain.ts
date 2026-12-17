@@ -5,10 +5,14 @@ export const UNITS = {
   gram: { label: '100 g', per: 100, step: 50, weighed: true }, litre: { label: 'litre', per: 1, step: 0.5, weighed: false },
   ml: { label: '100 ml', per: 100, step: 50, weighed: false }, paket: { label: 'paket', per: 1, step: 1, weighed: false },
   kutu: { label: 'kutu', per: 1, step: 1, weighed: false }, demet: { label: 'demet', per: 1, step: 1, weighed: false },
+  porsiyon: { label: 'porsiyon', per: 1, step: 1, weighed: false }, tabak: { label: 'tabak', per: 1, step: 1, weighed: false }, durum: { label: 'dürüm', per: 1, step: 1, weighed: false },
+  ekmek_arasi: { label: 'ekmek arası', per: 1, step: 1, weighed: false }, menu: { label: 'menü', per: 1, step: 1, weighed: false },
   diger: { label: 'birim', per: 1, step: 1, weighed: false },
 } as const;
 export type Unit = keyof typeof UNITS;
-export const UNIT_NAMES: Record<Unit, string> = { adet: 'Adet', kg: 'Kilogram', gram: 'Gram (fiyat 100 g için)', litre: 'Litre', ml: 'Mililitre (fiyat 100 ml için)', paket: 'Paket', kutu: 'Kutu', demet: 'Demet', diger: 'Diğer' };
+export const UNIT_NAMES: Record<Unit, string> = { adet: 'Adet', kg: 'Kilogram', gram: 'Gram (fiyat 100 g için)', litre: 'Litre', ml: 'Mililitre (fiyat 100 ml için)', paket: 'Paket', kutu: 'Kutu', demet: 'Demet', porsiyon: 'Porsiyon', tabak: 'Tabak', durum: 'Dürüm', ekmek_arasi: 'Ekmek arası', menu: 'Menü', diger: 'Diğer' };
+/** Sayılarak satılan birim: ücretli seçenek yalnızca bunlarda birim fiyata eklenebilir. */
+export const counted = (u: Unit) => !UNITS[u].weighed && u !== 'litre' && u !== 'ml';
 export const unitLabel = (u: Unit, custom = '') => (u === 'diger' && custom ? custom : UNITS[u].label);
 
 /** Satır tutarı (kuruş). Miktar binde bir hassasiyetle tam sayıya çevrilir; kayan nokta hatası oluşmaz. */
@@ -26,7 +30,7 @@ const nf = new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 3 });
 export function fmtQty(qty: number, unit: Unit, custom = ''): string {
   if (unit === 'kg' && qty < 1) return `${nf.format(Math.round(qty * 1000))} g`;
   if ((unit === 'gram' || unit === 'ml') && qty >= 1000) return `${nf.format(qty / 1000)} ${unit === 'gram' ? 'kg' : 'litre'}`;
-  const l = { adet: 'adet', kg: 'kg', gram: 'g', litre: 'litre', ml: 'ml', paket: 'paket', kutu: 'kutu', demet: 'demet', diger: custom || 'birim' }[unit];
+  const l = unit === 'gram' ? 'g' : unit === 'ml' ? 'ml' : unit === 'diger' ? custom || 'birim' : UNITS[unit].label;
   return `${nf.format(qty)} ${l}`;
 }
 const tl = new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY' });
@@ -62,17 +66,20 @@ export const fmtDate = (d: Date | string) => new Intl.DateTimeFormat('tr-TR', { 
 export const WEEKDAYS = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
 
 // ── Sipariş durumları ──
-export const STATUS: Record<string, { name: string; pickup?: string; next: string[]; tone: string }> = {
+export const STATUS: Record<string, { name: string; pickup?: string; masa?: string; next: string[]; tone: string }> = {
   alindi: { name: 'Sipariş alındı', next: ['onaylandi', 'iptal'], tone: 'red' },
   onaylandi: { name: 'Onaylandı', next: ['hazirlaniyor', 'iptal'], tone: 'amber' },
   hazirlaniyor: { name: 'Hazırlanıyor', next: ['yolda', 'iptal'], tone: 'amber' },
-  yolda: { name: 'Teslimata çıktı', pickup: 'Teslim almaya hazır', next: ['tamamlandi', 'iptal'], tone: 'navy' },
+  yolda: { name: 'Teslimata çıktı', pickup: 'Teslim almaya hazır', masa: 'Servise hazır', next: ['tamamlandi', 'iptal'], tone: 'navy' },
   tamamlandi: { name: 'Tamamlandı', next: ['iade'], tone: 'green' },
   iptal: { name: 'İptal edildi', next: [], tone: 'gray' },
   iade: { name: 'İade edildi', next: [], tone: 'gray' },
 };
-export const statusName = (s: string, method = 'delivery') => (method === 'pickup' && STATUS[s]?.pickup) || STATUS[s]?.name || s;
+export const statusName = (s: string, method = 'delivery') => (method === 'pickup' && STATUS[s]?.pickup) || (method === 'masa' && STATUS[s]?.masa) || STATUS[s]?.name || s;
 export const PAY: Record<string, string> = { kapida_nakit: 'Kapıda nakit', kapida_kart: 'Kapıda kart', havale: 'Havale / EFT' };
+/** Adisyon kapatılırken işletmede alınan ödeme. */
+export const PAY_IN: Record<string, string> = { masada: 'Masada ödenecek', masada_nakit: 'Masada nakit', masada_kart: 'Masada kart' };
+export const payName = (k: string) => PAY[k] ?? PAY_IN[k] ?? k;
 
 // ── Paket özellikleri ──
 export const FEATURES: { key: string; name: string; kind: 'limit' | 'flag' }[] = [
@@ -101,4 +108,5 @@ export function readable(h: string): string {
   for (let i = 0; i < 20 && contrast(c, '#FFFFFF') < 4.5; i++) c = '#' + [1, 3, 5].map((k) => Math.round(parseInt(c.slice(k, k + 2), 16) * 0.9).toString(16).padStart(2, '0')).join('');
   return c;
 }
-export const ARTS = ['peynir', 'zeytin', 'bal', 'sucuk', 'tereyag', 'yumurta', 'recel', 'zeytinyagi', 'ekmek', 'domates', 'ceviz', 'et', 'salca', 'cay', 'sut', 'bakliyat', 'baharat', 'sepet'];
+export const ARTS = ['peynir', 'zeytin', 'bal', 'sucuk', 'tereyag', 'yumurta', 'recel', 'zeytinyagi', 'ekmek', 'domates', 'ceviz', 'et', 'salca', 'cay', 'sut', 'bakliyat', 'baharat', 'durum', 'burger', 'pizza', 'pide', 'tabak', 'tatli', 'dondurma', 'balik', 'patates', 'bardak', 'sepet'];
+export const ART_NAMES: Record<string, string> = { peynir: 'Peynir', zeytin: 'Zeytin', bal: 'Bal', sucuk: 'Sucuk', tereyag: 'Tereyağı', yumurta: 'Yumurta', recel: 'Reçel', zeytinyagi: 'Zeytinyağı', ekmek: 'Ekmek', domates: 'Sebze', ceviz: 'Kuruyemiş', et: 'Et', salca: 'Salça', cay: 'Çay', sut: 'Süt', bakliyat: 'Bakliyat', baharat: 'Baharat', durum: 'Dürüm', burger: 'Burger', pizza: 'Pizza', pide: 'Pide', tabak: 'Yemek tabağı', tatli: 'Tatlı', dondurma: 'Dondurma', balik: 'Balık', patates: 'Patates kızartması', bardak: 'Soğuk içecek', sepet: 'Sepet' };

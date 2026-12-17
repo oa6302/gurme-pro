@@ -1,0 +1,1 @@
+export const URUN_TABS: [string, string][] = [['/panel/urunler', 'Ürünler ve menüler'], ['/panel/urunler/kategoriler', 'Kategoriler'], ['/panel/urunler/secenekler', 'Seçenekler ve ekstralar'], ['/panel/urunler/malzemeler', 'Malzemeler'], ['/panel/urunler/fotograflar', 'Fotoğraflar'], ['/panel/urunler/kutuphane', 'Ortak kütüphane']];

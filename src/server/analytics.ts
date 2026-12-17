@@ -94,7 +94,7 @@ export async function productStats(t: Tx, from: string, to: string, f: Filter = 
     select p.id, p.name, p.art, p.unit, p.unit_label, p.status, p.category_id, coalesce(g.name,'Kategorisiz') as category, p.track_stock, p.cost as unit_cost, p.extra_cost, (current_date - p.created_at::date)::int as age,
       (select media_id from product_images m where m.product_id=p.id order by position, id limit 1) as image, c.q, c.o, c.r, c.k, c.cr, p0.q as pq, p0.r as pr, l.d as last, s.q as stock, s.low
     from products p left join categories g on g.id=p.category_id left join c on c.product_id=p.id left join p0 on p0.product_id=p.id left join l on l.product_id=p.id left join s on s.product_id=p.id
-    where (p.status<>'archived' or c.r is not null) and ($6::uuid is null or p.category_id=$6::uuid or g.parent_id=$6::uuid) order by p.name`, [from, to, pf, pt, f.branchId ?? null, f.categoryId ?? null]);
+    where p.kind<>'malzeme' and (p.status<>'archived' or c.r is not null) and ($6::uuid is null or p.category_id=$6::uuid or g.parent_id=$6::uuid) order by p.name`, [from, to, pf, pt, f.branchId ?? null, f.categoryId ?? null]);
   return r.map((x) => {
     const revenue = x.r ?? 0, costed = x.cr ?? 0, coverage = revenue > 0 ? costed / revenue : 0;
     // Brüt kâr yalnızca satışın tamamında maliyet kayıtlıysa gösterilir; eksikse uydurulmaz.

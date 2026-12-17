@@ -1,3 +1,4 @@
+import { saveSectors, sectorDefaults, type SectorPick } from './sectors';
 import { AppError, withPlatform, withTenant, type Tx } from './db';
 import { hashPassword, assertPassword, newToken } from './crypto';
 import { slugify } from '@/lib/domain';
@@ -26,7 +27,7 @@ export function needFeature(ent: Ent, key: string, what: string) {
   if (!ent[key]) throw new AppError(`${what} mevcut paketinizde yok. Abonelik sayfasından paketleri inceleyebilirsiniz.`);
 }
 
-export interface NewTenant { name: string; slug?: string; sector?: string; phone?: string; planKey?: string; approve: boolean; owner: { name: string; email: string; password?: string }; actor?: { id?: string; name: string } }
+export interface NewTenant { name: string; slug?: string; sector?: string; sectors?: SectorPick[]; phone?: string; planKey?: string; approve: boolean; owner: { name: string; email: string; password?: string }; actor?: { id?: string; name: string } }
 
 /** Yeni işletme: mağaza, şube, marka, içerik sayfaları, teslimat saatleri ve deneme aboneliği tek işlemde oluşur. */
 export async function createTenant(i: NewTenant) {
@@ -60,6 +61,7 @@ export async function createTenant(i: NewTenant) {
     await log(t, ten.id, i.actor ?? { id: user!.id, name: i.owner.name }, 'isletme.olusturuldu', { slug, paket: plan.key });
     for (const g of DEFAULT_GROUPS) await t.q('insert into campaign_customer_groups(tenant_id,name,kind,param,days) values ($1,$2,$3,$4,$5)', [ten.id, ...g]);
     await t.q(`insert into warehouses(tenant_id,branch_id,name,code,kind,priority) values ($1,$2,'Mağaza stoğu','MGZ','magaza',1)`, [ten.id, br.id]);
+    if (i.sectors?.length) { await saveSectors(t, ten.id, i.sectors); await sectorDefaults(t, ten.id, br.id); }
     await emitPlatform(t, { type: 'yeni_isletme', key: `isletme:${ten.id}`, title: i.approve ? `Yeni işletme: ${name}` : `Yeni başvuru: ${name}`, body: i.approve ? `${plan.name} paketiyle açıldı.` : 'Onayınızı bekliyor.', link: `/yonetim/isletmeler/${ten.id}`, priority: 1 });
     return { tenantId: ten.id, branchId: br.id, slug, userId: user!.id, tempPassword: existing ? undefined : tempPassword, existingUser: existing };
   });
@@ -67,7 +69,7 @@ export async function createTenant(i: NewTenant) {
 
 export interface Store {
   id: string; key: string; slug: string; name: string; status: string; base: string; accepting: boolean; closedReason: string;
-  branding: any; settings: any; branches: any[]; ent: Ent; showPlatform: boolean; platformName: string; origin: string; recurring: boolean; whatsapp: boolean;
+  branding: any; settings: any; branches: any[]; ent: Ent; showPlatform: boolean; platformName: string; origin: string; recurring: boolean; whatsapp: boolean; /** Yemek işletmesi: menü dili ve hemen sipariş */ food: boolean; weighed: boolean; booking: boolean;
 }
 /** Mağazayı kısa adıyla ya da (h~alanadi biçiminde) doğrulanmış özel alan adıyla bulur. */
 export async function resolveStore(param: string): Promise<Store | null> {
@@ -85,7 +87,7 @@ export async function resolveStore(param: string): Promise<Store | null> {
     if (host && !ent.alan_adi) return null;
     const closedReason = ten.status !== 'active' ? 'kapali' : sub?.status === 'suspended' ? 'siparise_kapali' : '';
     return { id: ten.id, key, slug: ten.slug, name: ten.name, status: ten.status, base: host ? '' : `/magaza/${ten.slug}`, origin: host ? `https://${host}` : process.env.APP_URL ?? 'http://localhost:3000',
-      accepting: !closedReason, closedReason, branding, settings, branches, ent, showPlatform: !(ent.marka_gizleme && branding!.hide_platform_brand), platformName: plat!.name, recurring: !!ent.tekrar_siparis, whatsapp: !!ent.whatsapp && !!(await t.one(`select 1 from whatsapp_accounts where status='bagli'`)) };
+      accepting: !closedReason, closedReason, branding, settings, branches, ent, showPlatform: !(ent.marka_gizleme && branding!.hide_platform_brand), platformName: plat!.name, recurring: !!ent.tekrar_siparis, ...(await t.one(`select exists (select 1 from business_type_selections s join business_types b on b.key=s.type_key where b.profile<>'market') as food, (not exists (select 1 from business_type_selections) or exists (select 1 from business_type_selections s join business_types b on b.key=s.type_key where b.profile='market')) as weighed`)) as { food: boolean; weighed: boolean }, booking: !!settings!.reservations && branches.some((b) => b.dine_in), whatsapp: !!ent.whatsapp && !!(await t.one(`select 1 from whatsapp_accounts where status='bagli'`)) };
   });
 }
 

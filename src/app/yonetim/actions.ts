@@ -6,9 +6,11 @@ import { adminAct, f } from '@/server/web';
 import { createTenant, log } from '@/server/tenants';
 import { recordSubscriptionPayment } from '@/server/subscription';
 import { emitBusiness, startReset } from '@/server/notify';
+import { parseTemplates, saveSector } from '@/server/sectors';
 import { decideReport } from '@/server/reviews';
 import { FEATURES, UNITS } from '@/lib/domain';
-const tx = withPlatform;
+const tx = withPlatform, list = (v: string) => v.split(/[,\n]/).map((x) => x.trim()).filter(Boolean).slice(0, 60);
+export const sectorSave = adminAct(async (a, fd) => { const key = await tx(async (t) => { const unit = f.s(fd, 'unit'); if (!(unit in UNITS)) throw new AppError('Satış birimini seçin.'); const k = await saveSector(t, { key: f.s(fd, 'key', 40) || undefined, name: f.s(fd, 'name', 60), description: f.s(fd, 'description', 120), icon: f.s(fd, 'icon', 8), profile: f.s(fd, 'profile'), unit, position: Number(fd.get('position')) || 0, active: f.b(fd, 'active'), subs: list(f.s(fd, 'subs', 4000)), cats: list(f.s(fd, 'cats', 4000)), templates: parseTemplates(f.s(fd, 'templates', 6000)) }); await log(t, null, a, 'sektor.kaydedildi', { key: k }); return k; }); return { message: key ? 'İş kolu kaydedildi.' : '' }; });
 export const tenantCreate = adminAct(async (a, fd) => {
   const r = await createTenant({ name: f.s(fd, 'name', 80), slug: f.s(fd, 'slug', 48), sector: f.s(fd, 'sector', 60), phone: f.s(fd, 'phone', 30), planKey: f.s(fd, 'plan'), approve: true, owner: { name: f.s(fd, 'owner', 100), email: f.s(fd, 'email', 150) }, actor: a });
   if (r.existingUser) return { message: 'İşletme açıldı. Sahibi kendi şifresiyle giriş yapabilir.', data: { id: r.tenantId } };

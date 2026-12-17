@@ -1,0 +1,16 @@
+'use client';
+import { useState } from 'react';
+import { ChevronDown } from 'lucide-react';
+export interface SectorCard { key: string; name: string; description: string; icon: string; subs: string[] }
+/** "Ne satıyorsunuz?" Birden çok iş kolu ve alt ürün birlikte seçilir. */
+export function SectorPicker({ items, picked = [], custom = '' }: { items: SectorCard[]; picked?: { key: string; subs: string[] }[]; custom?: string }) {
+  const [on, set] = useState<string[]>(picked.map((p) => p.key)), [subs, setSubs] = useState<string[]>(picked.flatMap((p) => p.subs.map((s) => `${p.key}|${s}`))), [open, setOpen] = useState<string | null>(null);
+  const flip = (k: string) => { if (on.includes(k)) { set(on.filter((x) => x !== k)); setSubs(subs.filter((s) => !s.startsWith(k + '|'))); if (open === k) setOpen(null); } else { set([...on, k]); setOpen(k); } };
+  return <fieldset><legend className="font-display font-extrabold text-[2rem] leading-none text-navy">Ne satıyorsunuz?</legend><p className="text-mute mt-2 mb-4">İşletmenizde sattığınız bütün ürün ve hizmet kategorilerini seçin. Birden fazla seçim yapabilirsiniz.</p>
+    <ul className="grid sm:grid-cols-2 gap-2.5">{items.map((s) => { const a = on.includes(s.key), list = s.subs.length > 1; return <li key={s.key} className={`rounded-lg border-2 ${a ? 'border-navy bg-info-bg' : 'border-line bg-white'}`}>
+      <label className="flex gap-3 items-center p-3 cursor-pointer"><span className="text-[2rem] leading-none w-10 text-center flex-none" aria-hidden>{s.icon}</span><span className="flex-1 min-w-0 leading-snug"><b className="block text-lg">{s.name}</b><span className="text-mute text-[.95rem]">{s.description}</span></span><input type="checkbox" className="chk !size-6" name="sektor" value={s.key} checked={a} onChange={() => flip(s.key)} /></label>
+      {a && s.key === 'diger' && <div className="px-3 pb-3"><label><span className="lbl">Ne satıyorsunuz? Virgülle ayırın</span><input className="in" name="diger_ad" required maxLength={200} defaultValue={custom} placeholder="Kumpir, haşlanmış mısır" /></label></div>}
+      {a && list && <div className="px-3 pb-3"><button type="button" className="btn-text !px-0 inline-flex items-center gap-1" aria-expanded={open === s.key} onClick={() => setOpen(open === s.key ? null : s.key)}><ChevronDown size={18} aria-hidden className={open === s.key ? 'rotate-180' : ''} />Hangileri? {subs.filter((x) => x.startsWith(s.key + '|')).length > 0 && `(${subs.filter((x) => x.startsWith(s.key + '|')).length} seçildi)`}</button>
+        <div hidden={open !== s.key} className="flex flex-wrap gap-2 mt-1">{s.subs.map((x) => { const k = `${s.key}|${x}`, c = subs.includes(k); return <label key={x} className={`rounded-full border-2 px-3 py-1 cursor-pointer has-[:focus-visible]:outline-2 ${c ? 'bg-navy text-white border-navy' : 'bg-white border-line'}`}><input type="checkbox" name="alt" value={k} checked={c} className="sr-only" onChange={() => setSubs(c ? subs.filter((y) => y !== k) : [...subs, k])} />{x}</label>; })}</div></div>}</li>; })}</ul>
+    <p className="mt-4 rounded-md bg-ground px-4 py-3" aria-live="polite">{on.length ? <><b>Seçilen işletme kategorileri: {on.length}</b><span className="block text-mute">{items.filter((s) => on.includes(s.key)).map((s) => s.name).join(', ')}</span></> : 'Henüz seçim yapmadınız.'}</p></fieldset>;
+}

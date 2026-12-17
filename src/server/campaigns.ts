@@ -43,10 +43,10 @@ async function couponRule(t: Tx, code: string, w: Shopper & { atPlacement?: stri
 }
 
 // ───────── Sepet hesabı ─────────
-export interface CartInput { key: string; product: StoreProduct; price: number; list: number; qty: number }
+export interface CartInput { key: string; product: StoreProduct; price: number; list: number; qty: number; extra?: number }
 export async function priceCart(t: Tx, items: CartInput[], code: string, w: Shopper & { atPlacement?: string } = {}, now = new Date(), lock = false): Promise<Result & { couponCampaign: Rule | null }> {
   const rules = await liveRules(t, w, now, lock), k = code ? await couponRule(t, code, w, now, lock) : { rule: null, error: '' }, parents = new Map((await t.q('select id, parent_id from categories')).map((c) => [c.id, c.parent_id]));
-  const lines: Line[] = items.map((i) => ({ key: i.key, productId: i.product.id, categories: cats(i.product.category_id, parents), unit: i.product.unit, qty: i.qty, list: i.list, price: i.price, name: i.product.name }));
+  const lines: Line[] = items.map((i) => ({ key: i.key, productId: i.product.id, categories: cats(i.product.category_id, parents), unit: i.product.unit, qty: i.qty, list: i.list, price: i.price, extra: i.extra, name: i.product.name }));
   const r = evaluate(lines, rules, k.rule); return { ...r, couponError: k.error || r.couponError, couponCampaign: k.rule && !r.couponError ? k.rule : null };
 }
 const cats = (id: string | null, parents: Map<string, string | null>) => (id ? [id, parents.get(id)].filter(Boolean) as string[] : []);

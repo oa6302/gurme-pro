@@ -4,21 +4,20 @@
 //  2. Aday birden çoksa önceliği yüksek olan, eşitlikte müşteriye daha çok kazandıran seçilir.
 //  3. Ürünün kendi indirimli fiyatı da bir indirimdir: birleştirmeye kapalı kampanya onun üstüne eklenmez; hangisi düşükse o geçerli olur.
 //  4. Kampanyaya dahil olmayan ürüne indirim yazılmaz. Hiçbir satırın indirimi kendi tutarını aşamaz.
-import { lineTotal, UNITS, type Unit } from './domain';
+import { counted, lineTotal, type Unit } from './domain';
 
 export type Kind = 'urun' | 'sepet' | 'xaly' | 'birlikte' | 'teslimat';
 export interface Rule {
   id: string; name: string; kind: Kind; type: 'percent' | 'amount' | 'price'; value: number; minCart: number; maxDiscount: number | null; buy: number; get: number; priority: number; stackable: boolean; withCoupon: boolean;
   products: { id: string; qty: number }[]; categories: string[]; stockLeft: number | null; endsAt?: string | null; couponId?: string | null;
 }
-export interface Line { key: string; productId: string; categories: string[]; unit: Unit; qty: number; list: number; price: number; name: string }
+export interface Line { key: string; productId: string; categories: string[]; unit: Unit; qty: number; list: number; price: number; name: string; /** Fiyatın içindeki ücretli seçenek payı: sabit fiyatlı kampanya ekstraları bedava yapmaz. */ extra?: number }
 export interface Alloc { rule: Rule; line: string; amount: number; qty: number; proportional: boolean }
 export interface Result { gross: number; discount: number; net: number; perLine: Record<string, number>; allocs: Alloc[]; freeDelivery: Rule | null; couponError: string; hints: { text: string; ruleId: string }[]; applied: { id: string; name: string; amount: number }[] }
 
 export const inScope = (r: Rule, l: { productId: string; categories: string[] }) => (!r.products.length && !r.categories.length) || r.products.some((p) => p.id === l.productId) || l.categories.some((c) => r.categories.includes(c));
 /** Birim fiyata uygulanmış hâli (liste ve ürün sayfasında gösterilen fiyat). */
-export const unitPrice = (r: Rule, price: number) => Math.max(0, r.type === 'percent' ? Math.round((price * (100 - r.value)) / 100) : r.type === 'amount' ? price - r.value : Math.min(price, r.value));
-const counted = (u: Unit) => !UNITS[u].weighed && u !== 'litre' && u !== 'ml';
+export const unitPrice = (r: Rule, price: number, extra = 0) => Math.max(0, r.type === 'percent' ? Math.round((price * (100 - r.value)) / 100) : r.type === 'amount' ? price - r.value : Math.min(price, r.value + extra));
 const tl = (k: number) => new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY', minimumFractionDigits: k % 100 ? 2 : 0 }).format(k / 100);
 
 /** Tutarı satırlara oranlı dağıtır; kuruş farkı en büyük kalandan verilir, toplam her zaman tutar. */
@@ -45,11 +44,11 @@ export function evaluate(lines: Line[], rules: Rule[], coupon: Rule | null = nul
   // 1) Ürün ve kategori indirimleri (birim fiyat)
   const unitRules = rules.filter((r) => r.kind === 'urun' && total0 >= r.minCart), left = new Map(unitRules.map((r) => [r.id, r.stockLeft ?? Infinity])), pending = new Map<Rule, { key: string; amount: number; qty: number }[]>();
   for (const l of lines) {
-    const gain = (r: Rule, from: number) => { const q = Math.min(l.qty, left.get(r.id)!); return { q, a: q > 0 ? Math.max(0, lineTotal(from, q, l.unit) - lineTotal(unitPrice(r, from), q, l.unit)) : 0 }; };
-    const cand = unitRules.filter((r) => inScope(r, l)).map((r) => { const q = Math.min(l.qty, left.get(r.id)!), target = r.stackable ? unitPrice(r, l.price) : Math.min(l.price, unitPrice(r, l.list)); return { r, q, a: q > 0 ? lineTotal(l.price, q, l.unit) - lineTotal(target, q, l.unit) : 0, target }; }).filter((x) => x.a > 0).sort((a, b) => byPrio(a.r, b.r) || b.a - a.a);
+    const gain = (r: Rule, from: number) => { const q = Math.min(l.qty, left.get(r.id)!); return { q, a: q > 0 ? Math.max(0, lineTotal(from, q, l.unit) - lineTotal(unitPrice(r, from, l.extra), q, l.unit)) : 0 }; };
+    const cand = unitRules.filter((r) => inScope(r, l)).map((r) => { const q = Math.min(l.qty, left.get(r.id)!), target = r.stackable ? unitPrice(r, l.price, l.extra) : Math.min(l.price, unitPrice(r, l.list, l.extra)); return { r, q, a: q > 0 ? lineTotal(l.price, q, l.unit) - lineTotal(target, q, l.unit) : 0, target }; }).filter((x) => x.a > 0).sort((a, b) => byPrio(a.r, b.r) || b.a - a.a);
     if (!cand.length) continue; let cur = cand[0].target; const take = (r: Rule, amount: number, qty: number) => { pending.set(r, [...(pending.get(r) ?? []), { key: l.key, amount, qty }]); left.set(r.id, left.get(r.id)! - qty); };
     take(cand[0].r, cand[0].a, cand[0].q);
-    if (cand[0].r.stackable) for (const c of cand.slice(1)) if (c.r.stackable) { const g = gain(c.r, cur); if (g.a > 0) { take(c.r, g.a, g.q); cur = unitPrice(c.r, cur); } }
+    if (cand[0].r.stackable) for (const c of cand.slice(1)) if (c.r.stackable) { const g = gain(c.r, cur); if (g.a > 0) { take(c.r, g.a, g.q); cur = unitPrice(c.r, cur, l.extra); } }
   }
   for (const [r, l] of pending) put(r, l, r.stockLeft == null);
 
@@ -69,7 +68,7 @@ export function evaluate(lines: Line[], rules: Rule[], coupon: Rule | null = nul
   // 3) Sepet indirimi ve kupon: aynı hesap, tek fark kuponun kampanyalı satırlara girme izni
   const cart = (r: Rule, allowed: (k: string) => boolean): number => {
     const ls = lines.filter((l) => inScope(r, l) && allowed(l.key) && net(l.key) > 0); if (!ls.length) return 0;
-    if (r.kind === 'urun' || r.type === 'percent') { const before = allocs.length; put(r, ls.map((l) => { const n = net(l.key); return { key: l.key, qty: l.qty, amount: r.type === 'percent' ? Math.round((n * r.value) / 100) : r.type === 'amount' ? Math.min(n, lineTotal(r.value, l.qty, l.unit)) : Math.max(0, n - lineTotal(r.value, l.qty, l.unit)) }; }), true); return allocs.slice(before).reduce((a, x) => a + x.amount, 0); }
+    if (r.kind === 'urun' || r.type === 'percent') { const before = allocs.length; put(r, ls.map((l) => { const n = net(l.key); return { key: l.key, qty: l.qty, amount: r.type === 'percent' ? Math.round((n * r.value) / 100) : r.type === 'amount' ? Math.min(n, lineTotal(r.value, l.qty, l.unit)) : Math.max(0, n - lineTotal(r.value + (l.extra ?? 0), l.qty, l.unit)) }; }), true); return allocs.slice(before).reduce((a, x) => a + x.amount, 0); }
     const w = ls.map((l) => net(l.key)), s = spread(r.value, w), before = allocs.length; put(r, ls.map((l, i) => ({ key: l.key, qty: l.qty, amount: s[i] })), false); return allocs.slice(before).reduce((a, x) => a + x.amount, 0);
   };
   const afterUnits = sum();

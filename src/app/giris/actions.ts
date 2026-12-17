@@ -5,6 +5,7 @@ import { clientIp, closeStaffSession, f, openStaffSession, rateLimit, run, staff
 import { assertPassword, checkTotp, hashPassword, seal, sha, unseal, verifyPassword } from '@/server/crypto';
 import { alertPlatform, startReset } from '@/server/notify';
 import { createTenant } from '@/server/tenants';
+import { picksOf } from '@/server/sectors';
 const safe = (n: string, d: string) => (/^\/(panel|yonetim|bildirim)(\/|$|\?)/.test(n) ? n : d);
 export const login = async (fd: FormData) => run(async () => {
   const email = f.s(fd, 'email', 150).toLowerCase(), ip = await clientIp();
@@ -32,10 +33,11 @@ export const changePassword = async (fd: FormData) => run(async () => { const s 
 export const enable2fa = async (fd: FormData) => run(async () => { const s = await me(), sec = f.s(fd, 'secret', 64); if (!/^[A-Z2-7]{32}$/.test(sec) || !checkTotp(sec, f.s(fd, 'code', 10))) throw new AppError('Kod hatalı. Uygulamadaki güncel kodu yazın.'); await withPlatform(async (t) => { await t.q('update users set totp_secret=$2, totp_enabled=true where id=$1', [s.id, seal(sec)]); await t.q('update sessions set mfa_ok=true where token_hash=$1', [s.token_hash]); await t.q('delete from sessions where user_id=$1 and token_hash<>$2', [s.id, s.token_hash]); }); return { message: 'İki adımlı doğrulama açıldı.' }; });
 export const disable2fa = async (fd: FormData) => run(async () => { const s = await me(); await rateLimit(`2fa-kapat:${s.id}`, 6, 15); const u = await withPlatform((t) => t.one('select password_hash from users where id=$1', [s.id])); if (!(await verifyPassword(String(fd.get('password') ?? ''), u!.password_hash))) throw new AppError('Şifreniz hatalı.'); await withPlatform((t) => t.q('update users set totp_secret=null, totp_enabled=false where id=$1', [s.id])); return { message: 'İki adımlı doğrulama kapatıldı.' }; });
 // ── Başvuru ──
+const needPicks = (fd: FormData) => { const p = picksOf(fd); if (!p.length) throw new AppError('Ne sattığınızı seçin. Birden çok seçebilirsiniz.'); return p; };
 export const apply = async (fd: FormData) => run(async () => {
   await rateLimit(`basvuru:${await clientIp()}`, 5, 60); if (!f.b(fd, 'kosul')) throw new AppError('Devam etmek için onay kutusunu işaretleyin.'); if (f.s(fd, 'web_sitesi')) throw new AppError('Başvuru alınamadı.');
   const auto = (await withPlatform((t) => t.one('select auto_approve from platform_settings')))!.auto_approve, email = f.s(fd, 'email', 150).toLowerCase(), password = String(fd.get('password') ?? '');
-  const r = await createTenant({ name: f.s(fd, 'name', 80), slug: f.s(fd, 'slug', 48), sector: f.s(fd, 'sector', 60), phone: f.s(fd, 'phone', 30), planKey: f.s(fd, 'plan', 40), approve: auto, owner: { name: f.s(fd, 'owner', 100), email, password } }); await openStaffSession(r.userId, true); return { redirect: '!/panel' };
+  const r = await createTenant({ name: f.s(fd, 'name', 80), slug: f.s(fd, 'slug', 48), sectors: needPicks(fd), phone: f.s(fd, 'phone', 30), planKey: f.s(fd, 'plan', 40), approve: auto, owner: { name: f.s(fd, 'owner', 100), email, password } }); await openStaffSession(r.userId, true); return { redirect: '!/panel' };
 });
 /** Bağlantıyı önizleyen uygulamalar tüketmesin diye giriş, düğmeye basılınca (POST) tamamlanır. */
 export const courierEnter = async (fd: FormData) => run(async () => { await rateLimit(`kurye:${await clientIp()}`, 20, 15); const k = await withPlatform((t) => t.one(`update auth_tokens set used_at=now() where token_hash=$1 and subject='kurye' and used_at is null and expires_at>now() returning subject_id`, [sha(f.s(fd, 'token'))])); if (!k) throw new AppError('Bağlantının süresi dolmuş veya kullanılmış. Mağazadan yeni bağlantı isteyin.'); await openStaffSession(k.subject_id, true); return { redirect: '!/kurye' }; });

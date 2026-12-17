@@ -104,6 +104,10 @@ export const branchOf = cache(async (s: Store) => { const v = (await cookies()).
 export async function setBranchCookie(s: Store, id: string) { (await cookies()).set(`gpb_${short(s.id)}`, id, jar(180 * 86400)); }
 export const customer = cache(async (s: Store) => { const v = (await cookies()).get(`gpc_${short(s.id)}`)?.value; return v ? (await withTenant(s.id, (t) => customerByToken(t, v))) ?? null : null; });
 export async function setCustomerCookie(s: Store, token: string | null) { const c = await cookies(), k = `gpc_${short(s.id)}`; if (token) c.set(k, token, jar(60 * 86400)); else { const v = c.get(k)?.value; if (v) await withTenant(s.id, (t) => t.q('delete from customer_sessions where token_hash=$1', [sha(v)])); c.delete(k); } }
+const tableKey = (s: Store) => `gpt_${short(s.id)}`;
+/** Müşteri masadaki karekodu okuttuysa hangi masada olduğu. */
+export const tableOf = cache(async (s: Store) => { const v = (await cookies()).get(tableKey(s))?.value; if (!v) return null; const { tableByToken } = await import('./kitchen'); return (await withTenant(s.id, (t) => tableByToken(t, v))) ?? null; });
+export async function setTable(s: Store, token: string | null) { const c = await cookies(); if (token) c.set(tableKey(s), token, jar(4 * 3600)); else c.delete(tableKey(s)); }
 const trackKey = (s: Store) => `gpk_${short(s.id)}`;
 /** Paylaşım ölçümü: yalnızca ziyaretçi izin verince yazılan 7 günlük çerez. */
 export const trackOf = async (s: Store) => (await cookies()).get(trackKey(s))?.value;

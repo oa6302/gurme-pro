@@ -1,17 +1,19 @@
 import { AppError, isUuid, withTenant, type Tx } from './db';
 import { newToken, sha } from './crypto';
 import { listProducts, type StoreProduct } from './catalog';
-import { availableDays, type Method } from './delivery';
+import { asapSlot, availableDays, hhmm, type Method, type OrderMethod } from './delivery';
+import { choose, explode, makeable, merge, optionCosts, optionText, partKey, sellable, type Chosen, type Part } from './food';
+import { fireKitchen, openTab } from './kitchen';
 import { emitBusiness, emitOrder, emitWeighed } from './notify';
 import { priceCart, recordUsage, releaseUsage, rescaleItem, type Shopper } from './campaigns';
 import type { Result as Pricing, Rule } from '@/lib/campaign-engine';
 import { autoAssign, syncAssignment } from './couriers';
 import { valid, type Pt } from '@/lib/route';
 import { adjustOrderItem, consumeReservations, lockBranchStock, releaseOrderStock, reserve } from './warehouse';
-import { fmtDay, fmtQty, lineTotal, money, qtyValid, slotInstant, STATUS, statusName, today, UNITS, type Unit } from '@/lib/domain';
+import { counted, fmtDay, fmtQty, lineTotal, money, qtyValid, slotInstant, STATUS, statusName, today, UNITS, type Unit } from '@/lib/domain';
 
 // ───────── Sepet ─────────
-export interface CartLine { id: string; product: StoreProduct; variantId: string | null; variantName: string; qty: number; note: string; unitPrice: number; listPrice: number; total: number; problem: string }
+export interface CartLine { id: string; product: StoreProduct; variantId: string | null; variantName: string; qty: number; note: string; unitPrice: number; listPrice: number; total: number; problem: string; options: Chosen[]; optionsText: string; extra: number; parts: Part[] }
 export interface Cart { id: string; branchId: string; couponCode: string; lines: CartLine[]; subtotal: number; ok: boolean }
 const EMPTY = (branchId: string): Cart => ({ id: '', branchId, couponCode: '', lines: [], subtotal: 0, ok: false });
 
@@ -20,47 +22,63 @@ export async function readCart(t: Tx, token: string | undefined, fallbackBranch:
   return c ? loadCart(t, c) : EMPTY(fallbackBranch);
 }
 async function loadCart(t: Tx, c: any): Promise<Cart> {
-  const items = await t.q('select id, product_id, variant_id, qty::float8 as qty, note from cart_items where cart_id=$1 order by created_at, id', [c.id]);
+  const items = await t.q('select id, product_id, variant_id, qty::float8 as qty, note, options from cart_items where cart_id=$1 order by created_at, id', [c.id]);
   const map = new Map((items.length ? await listProducts(t, { branchId: c.branch_id, ids: items.map((i) => i.product_id), limit: 500 }) : []).map((p) => [p.id, p]));
-  const lines: CartLine[] = [];
+  const lines: CartLine[] = [], picked = new Map(items.filter((i) => map.has(i.product_id)).map((i) => [i.id, choose(map.get(i.product_id)!, i.options)]));
+  const parts = await explode(t, items.flatMap((i) => [{ productId: i.product_id, variantId: i.variant_id }, ...(picked.get(i.id)?.chosen ?? []).filter((c) => c.productId).map((c) => ({ productId: c.productId!, variantId: c.variantId }))]));
+  // Stok sepetteki bütün satırlar için ortaktır: aynı lavaşı kullanan iki dürüm birlikte sayılır.
+  const need = (i: any) => merge([...parts(i.product_id, i.variant_id), ...(picked.get(i.id)?.chosen ?? []).filter((c) => c.productId).flatMap((c) => parts(c.productId!, c.variantId).map((x) => ({ ...x, per: x.per * c.qty! })))]), have = await sellable(t, c.branch_id, items.flatMap((i) => need(i).map((x) => x.productId)));
   for (const i of items) {
     const p = map.get(i.product_id);
     if (!p) { await t.q('delete from cart_items where id=$1', [i.id]); continue; } // satıştan kalkmış ürün
     const v = i.variant_id ? p.variants.find((x) => x.id === i.variant_id) : undefined;
-    const unitPrice = v ? v.price : p.price, stock = v ? v.stock : p.stock;
+    const ch = picked.get(i.id)!, extra = counted(p.unit) ? ch.price : 0, unitPrice = (v ? v.price : p.price) + extra, np = need(i), stock = makeable2(np, have, p.unit);
     let problem = '';
     if ((i.variant_id && !v) || (!i.variant_id && p.variants.length)) problem = 'Bu seçenek artık yok. Ürünü çıkarıp yeniden ekleyin.';
     else if (!qtyValid(i.qty, p.min_qty, p.step)) problem = `En az ${fmtQty(p.min_qty, p.unit, p.unit_label)} alınabilir. Miktarı yeniden seçin.`;
+    else if (ch.problem) problem = ch.problem;
     else if (stock != null && i.qty > stock) problem = stock >= p.min_qty ? `Stokta ${fmtQty(stock, p.unit, p.unit_label)} kaldı. Miktarı azaltın.` : 'Bu ürün tükendi. Devam etmek için sepetten çıkarın.';
-    lines.push({ id: i.id, product: p, variantId: i.variant_id, variantName: v?.name ?? '', qty: i.qty, note: i.note, unitPrice, listPrice: v ? v.price : p.raw.override ?? p.raw.price, total: lineTotal(unitPrice, i.qty, p.unit), problem });
+    for (const x of np) { const k = partKey(x.productId, x.variantId); have.set(k, Math.max(0, (have.get(k) ?? 0) - x.per * i.qty)); }
+    lines.push({ id: i.id, product: p, variantId: i.variant_id, variantName: v?.name ?? '', qty: i.qty, note: i.note, unitPrice, listPrice: (v ? v.price : p.raw.override ?? p.raw.price) + extra, total: lineTotal(unitPrice, i.qty, p.unit), problem, options: ch.chosen, optionsText: optionText(ch.chosen), extra, parts: np });
   }
   return { id: c.id, branchId: c.branch_id, couponCode: c.coupon_code, lines, subtotal: lines.reduce((a, l) => a + l.total, 0), ok: lines.length > 0 && lines.every((l) => !l.problem) };
 }
+/** Sayılan üründe tam adet, tartılı üründe kalan miktar. Stoğu izlenmeyen ürün için sınır yok (null). */
+const makeable2 = (p: Part[], have: Map<string, number>, unit: Unit) => (!p.length ? null : counted(unit) ? makeable(p, have) : Math.round(Math.min(...p.map((x) => (have.get(partKey(x.productId, x.variantId)) ?? 0) / x.per)) * 1000) / 1000);
 /** Sepet, mağazaya özel bir çerezle bulunur; başka mağazanın sepetiyle karışması mümkün değildir. */
 export async function ensureCart(t: Tx, tenantId: string, token: string, branchId: string) {
   const b = await t.one('select id from branches where id=$1 and active', [branchId]);
   if (!b) throw new AppError('Şube bulunamadı.');
   return (await t.one(`insert into carts(tenant_id,token_hash,branch_id) values ($1,$2,$3) on conflict (tenant_id,token_hash) do update set updated_at=now() returning *`, [tenantId, sha(token), branchId]))!;
 }
-export async function addToCart(t: Tx, tenantId: string, cart: any, i: { productId: string; variantId?: string | null; qty: number }) {
+/** Satırın kendisi ya da aynı stoğu paylaştığı başka bir satır karşılanamıyorsa nedenini söyler. */
+export function stockClash(lines: CartLine[], id: string): string {
+  const me = lines.find((l) => l.id === id); if (!me) return ''; if (me.problem) return me.problem.replace(' Devam etmek için sepetten çıkarın.', '');
+  const other = lines.find((l) => l.problem && l.parts.some((a) => me.parts.some((b) => partKey(a.productId, a.variantId) === partKey(b.productId, b.variantId))));
+  return other ? `Sepetinizdeki ${other.product.name} ile birlikte bu kadar hazırlanamıyor. Miktarı azaltın.` : '';
+}
+export async function addToCart(t: Tx, tenantId: string, cart: any, i: { productId: string; variantId?: string | null; qty: number; options?: string[] | null; note?: string }) {
   if (!isUuid(i.productId) || (i.variantId && !isUuid(i.variantId))) throw new AppError('Ürün bulunamadı.');
   const [p] = await listProducts(t, { branchId: cart.branch_id, ids: [i.productId] });
   if (!p) throw new AppError('Bu ürün artık satışta değil.');
   const v = i.variantId ? p.variants.find((x) => x.id === i.variantId) : undefined;
   if (p.variants.length && !v) throw new AppError('Bir seçenek belirleyin.');
   if (!qtyValid(i.qty, p.min_qty, p.step)) throw new AppError(`En az ${fmtQty(p.min_qty, p.unit, p.unit_label)} alınabilir.`);
-  const cur = await t.one(`select id, qty::float8 as qty from cart_items where cart_id=$1 and product_id=$2 and variant_id is not distinct from $3::uuid`, [cart.id, p.id, v?.id ?? null]);
+  const ch = choose(p, i.options); if (ch.problem) throw new AppError(ch.problem); const ids = ch.chosen.map((c) => c.id), key = [...ids].sort().join(',');
+  const cur = await t.one(`select id, qty::float8 as qty from cart_items where cart_id=$1 and product_id=$2 and variant_id is not distinct from $3::uuid and opt_key=$4`, [cart.id, p.id, v?.id ?? null, key]);
   let next = Math.round(((cur?.qty ?? 0) + i.qty) * 1000) / 1000;
   if (!qtyValid(next, p.min_qty, p.step)) { const s = p.step; next = Math.round((p.min_qty + Math.ceil((next - p.min_qty) / s - 1e-9) * s) * 1000) / 1000; }
   const stock = v ? v.stock : p.stock;
-  if (stock != null && next > stock) throw new AppError(stock >= p.min_qty ? `Stokta ${fmtQty(stock, p.unit, p.unit_label)} var.` : 'Bu ürün tükendi.');
-  await t.q(`insert into cart_items(tenant_id,cart_id,product_id,variant_id,qty) values ($1,$2,$3,$4,$5) on conflict (tenant_id,cart_id,product_id,variant_id) do update set qty=excluded.qty`, [tenantId, cart.id, p.id, v?.id ?? null, next]);
+  if (stock != null && !p.composed && next > stock) throw new AppError(stock >= p.min_qty ? `Stokta ${fmtQty(stock, p.unit, p.unit_label)} var.` : 'Bu ürün tükendi.');
+  const row = (await t.one(`insert into cart_items(tenant_id,cart_id,product_id,variant_id,qty,options,opt_key,note) values ($1,$2,$3,$4,$5,$6,$7,$8) on conflict (tenant_id,cart_id,product_id,variant_id,opt_key) do update set qty=excluded.qty, note=case when excluded.note<>'' then excluded.note else cart_items.note end returning id`, [tenantId, cart.id, p.id, v?.id ?? null, next, JSON.stringify(ids), key, (i.note ?? '').trim().slice(0, 200)]))!;
+  // Ortak malzeme sepetin tamamına yetmeli; yetmiyorsa ekleme geri alınır.
+  const clash = stockClash((await loadCart(t, { ...cart, coupon_code: cart.coupon_code ?? '' })).lines, row.id); if (clash) throw new AppError(clash);
 }
 
 // ───────── Tutar hesabı ─────────
 export interface Quote { subtotal: number; discount: number; fee: number; baseFee: number; total: number; zone: any | null; couponError: string; minOrder: number; toFree: number; pricing: Pricing & { couponCampaign: Rule | null } }
-export async function quote(t: Tx, cart: Cart, method: Method, zoneId?: string | null, who: Shopper & { atPlacement?: string } = {}, now = new Date(), lock = false): Promise<Quote> {
-  const pricing = await priceCart(t, cart.lines.map((l) => ({ key: l.id, product: l.product, price: l.unitPrice, list: l.listPrice, qty: l.qty })), cart.couponCode, who, now, lock);
+export async function quote(t: Tx, cart: Cart, method: OrderMethod, zoneId?: string | null, who: Shopper & { atPlacement?: string } = {}, now = new Date(), lock = false): Promise<Quote> {
+  const pricing = await priceCart(t, cart.lines.map((l) => ({ key: l.id, product: l.product, price: l.unitPrice, list: l.listPrice, extra: l.extra, qty: l.qty })), cart.couponCode, who, now, lock);
   const zone = method === 'delivery' && isUuid(zoneId) ? (await t.one('select * from delivery_zones where id=$1 and branch_id=$2 and active', [zoneId, cart.branchId])) ?? null : null;
   const net = pricing.net, baseFee = zone ? (zone.free_over != null && net >= zone.free_over ? 0 : zone.fee) : 0, fee = pricing.freeDelivery ? 0 : baseFee;
   return { subtotal: pricing.gross, discount: pricing.discount, fee, baseFee, total: net + fee, zone, couponError: pricing.couponError, minOrder: zone?.min_order ?? 0, toFree: !pricing.freeDelivery && zone?.free_over != null && zone.fee > 0 ? Math.max(0, zone.free_over - net) : 0, pricing };
@@ -68,21 +86,22 @@ export async function quote(t: Tx, cart: Cart, method: Method, zoneId?: string |
 
 // ───────── Sipariş oluşturma ─────────
 export interface PlaceInput {
-  cartToken: string; idempotencyKey: string; expectedTotal: number; method: Method; zoneId?: string | null; day: string; slotId: string; name: string; phone: string; email?: string;
+  cartToken: string; idempotencyKey: string; expectedTotal: number; method: OrderMethod; zoneId?: string | null; day: string; slotId: string; name: string; phone: string; email?: string;
   address?: string; addressNote?: string; note?: string; payMethod: string; customerId?: string | null; consent: boolean; whatsapp?: boolean; point?: Partial<Pt> | null; source?: 'tekrar'; link?: string;
+  /** Hemen: gün ve saat sunucuda belirlenir */ asap?: boolean; tableId?: string | null; people?: number | null; allergyNote?: string; packaging?: string[]; staff?: string;
 }
 export const normPhone = (v: string) => { let d = v.replace(/\D/g, ''); if (d.startsWith('90') && d.length === 12) d = d.slice(2); if (d.startsWith('0')) d = d.slice(1); return /^[2-5]\d{9}$/.test(d) ? '0' + d : null; };
 
 /** Fiyat, stok, kapasite, bölge ve kupon burada, tek işlemde ve satır kilitleri altında yeniden doğrulanır. Tarayıcıdan gelen tutara güvenilmez. */
 export async function placeOrder(tenantId: string, i: PlaceInput, now = new Date()): Promise<{ token: string; orderNo: number; orderId: string }> {
-  const phone = normPhone(i.phone);
-  if (i.name.trim().length < 3) throw new AppError('Adınızı ve soyadınızı yazın.');
-  if (!phone) throw new AppError('Telefon numarasını kontrol edin. Örnek: 0532 123 45 67');
+  const masa = i.method === 'masa', phone = normPhone(i.phone) ?? (masa && !i.phone.trim() ? '' : null); if (masa && i.name.trim().length < 2) i = { ...i, name: 'Masa siparişi' };
+  if (!masa && i.name.trim().length < 3) throw new AppError('Adınızı ve soyadınızı yazın.');
+  if (phone == null) throw new AppError('Telefon numarasını kontrol edin. Örnek: 0532 123 45 67');
   if (i.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(i.email)) throw new AppError('E-posta adresini kontrol edin.');
-  if (!i.consent) throw new AppError('Devam etmek için ön bilgilendirme formunu ve satış sözleşmesini onaylayın.');
+  if (!masa && !i.consent) throw new AppError('Devam etmek için ön bilgilendirme formunu ve satış sözleşmesini onaylayın.');
   if (!/^[\w-]{16,80}$/.test(i.idempotencyKey)) throw new AppError('Sayfayı yenileyip yeniden deneyin.');
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(i.day) || !isUuid(i.slotId)) throw new AppError('Teslimat günü ve saatini seçin.');
-  if (i.method !== 'delivery' && i.method !== 'pickup') throw new AppError('Teslimat yöntemini seçin.');
+  if (!masa && !i.asap && (!/^\d{4}-\d{2}-\d{2}$/.test(i.day) || !isUuid(i.slotId))) throw new AppError('Teslimat günü ve saatini seçin.');
+  if (!['delivery', 'pickup', 'masa'].includes(i.method)) throw new AppError('Teslimat yöntemini seçin.');
   return withTenant(tenantId, async (t) => {
     // Çift tıklama ve yeniden denemeler aynı siparişi döndürür.
     await t.q('select pg_advisory_xact_lock(hashtext($1))', [tenantId + i.idempotencyKey]);
@@ -91,8 +110,8 @@ export async function placeOrder(tenantId: string, i: PlaceInput, now = new Date
     const ten = (await t.one('select t.name, t.slug, t.status, s.status as sub from tenants t join subscriptions s on s.tenant_id=t.id'))!;
     if (ten.status !== 'active' || ten.sub === 'suspended') throw new AppError('Mağaza şu anda sipariş almıyor.');
     const set = (await t.one('select * from tenant_settings'))!;
-    if (!i.customerId && !set.guest_checkout) throw new AppError('Sipariş vermek için giriş yapın.');
-    if (!(set.pay_methods as string[]).includes(i.payMethod)) throw new AppError('Ödeme yöntemini seçin.');
+    if (!masa && !i.customerId && !set.guest_checkout) throw new AppError('Sipariş vermek için giriş yapın.');
+    if (masa) i = { ...i, payMethod: 'masada' }; else if (!(set.pay_methods as string[]).includes(i.payMethod)) throw new AppError('Ödeme yöntemini seçin.');
 
     const row = await t.one('select * from carts where token_hash=$1 for update', [sha(i.cartToken)]);
     if (!row) throw new AppError('Sepetiniz boş.');
@@ -104,9 +123,12 @@ export async function placeOrder(tenantId: string, i: PlaceInput, now = new Date
     const bad = cart.lines.find((l) => l.problem);
     if (bad) throw new AppError(`${bad.product.name}: ${bad.problem}`);
 
-    const slot = (await availableDays(t, cart.branchId, i.method, now)).find((d) => d.day === i.day)?.slots.find((s) => s.id === i.slotId);
-    if (!slot) throw new AppError('Seçtiğiniz saat doldu veya kapandı. Başka bir saat seçin.');
-    const q = await quote(t, cart, i.method, i.zoneId, { customerId: i.customerId, atPlacement: phone }, now, true);
+    let slot: { id: string | null; start: string; label: string }, tab: any = null;
+    if (masa) { tab = await openTab(t, tenantId, { tableId: i.tableId ?? '', branchId: cart.branchId, people: i.people, by: i.staff ?? 'müşteri' }); i = { ...i, day: today(now) }; slot = { id: null, start: hhmm(now), label: tab.table }; }
+    else if (i.asap) { const a = await asapSlot(t, cart.branchId, i.method as Method, cart.lines.map((l) => l.product.prep_minutes ?? 0), now); if (!a) throw new AppError('Şu an hemen sipariş alınmıyor. İleri bir gün ve saat seçin.'); i = { ...i, day: a.day }; slot = { id: a.id, start: a.eta, label: `Hemen, yaklaşık ${a.eta}` }; }
+    else { const x = (await availableDays(t, cart.branchId, i.method as Method, now)).find((d) => d.day === i.day)?.slots.find((s) => s.id === i.slotId); if (!x) throw new AppError('Seçtiğiniz saat doldu veya kapandı. Başka bir saat seçin.'); slot = { id: x.id, start: x.start, label: `${x.start}–${x.end}` }; }
+    const packs = !masa && i.packaging?.length ? (await t.q('select name from packaging_options where active and id=any($1::uuid[]) order by position, name', [i.packaging.filter(isUuid)])).map((x) => x.name as string) : [];
+    const q = await quote(t, cart, i.method, i.zoneId, { customerId: i.customerId, atPlacement: phone || undefined }, now, true);
     if (i.method === 'delivery') {
       if (!q.zone) throw new AppError('Teslimat bölgenizi seçin.');
       if ((i.address ?? '').trim().length < 10) throw new AppError('Açık adresinizi yazın: mahalle, sokak, kapı ve daire numarası.');
@@ -122,29 +144,34 @@ export async function placeOrder(tenantId: string, i: PlaceInput, now = new Date
     const orderNo = (await t.one<{ n: number }>('update tenants set order_seq=order_seq+1 where id=$1 returning order_seq as n', [tenantId]))!.n;
     const token = newToken();
     const o = (await t.one(`insert into orders(tenant_id,branch_id,order_no,customer_id,method,delivery_date,slot_id,slot_label,slot_start,zone_id,zone_name,address,address_note,contact_name,contact_phone,contact_email,
-        subtotal,discount,coupon_code,delivery_fee,total,placed_total,pay_method,note,idempotency_key,track_token,consent,source,wa_ok,lat,lng)
-      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) returning *`,
-      [tenantId, cart.branchId, orderNo, customerId, i.method, i.day, slot.id, `${slot.start}–${slot.end}`, slot.start, q.zone?.id ?? null, q.zone?.name ?? '', i.method === 'delivery' ? i.address!.trim() : '', (i.addressNote ?? '').trim().slice(0, 300),
+        subtotal,discount,coupon_code,delivery_fee,total,placed_total,pay_method,note,idempotency_key,track_token,consent,source,wa_ok,lat,lng,asap,allergy_note,packaging,table_order_id)
+      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34) returning *`,
+      [tenantId, cart.branchId, orderNo, customerId, i.method, i.day, slot.id, slot.label, slot.start, q.zone?.id ?? null, q.zone?.name ?? '', i.method === 'delivery' ? i.address!.trim() : '', (i.addressNote ?? '').trim().slice(0, 300),
         i.name.trim(), phone, (i.email ?? '').toLowerCase(), q.subtotal, q.discount, q.pricing.couponCampaign ? cart.couponCode : '', q.fee, q.total,
-        i.payMethod, (i.note ?? '').trim().slice(0, 500), i.idempotencyKey, token, JSON.stringify({ sozlesme: new Date().toISOString() }), i.source ?? (row.source === 'whatsapp' ? 'whatsapp' : 'magaza'), !!i.whatsapp, valid(i.point) ? i.point.lat : null, valid(i.point) ? i.point.lng : null]))!;
+        i.payMethod, (i.note ?? '').trim().slice(0, 500), i.idempotencyKey, token, JSON.stringify(masa ? {} : { sozlesme: new Date().toISOString() }), i.source ?? (row.source === 'whatsapp' ? 'whatsapp' : 'magaza'), !!i.whatsapp, valid(i.point) ? i.point.lat : null, valid(i.point) ? i.point.lng : null, !!i.asap && !masa, (i.allergyNote ?? '').trim().slice(0, 300), JSON.stringify(packs), tab?.id ?? null]))!;
     if (i.whatsapp) await t.q(`insert into communication_consents(tenant_id,channel,purpose,address,customer_id,granted,source) values ($1,'whatsapp','islem',$2,$3,true,'ödeme sayfası')`, [tenantId, phone, customerId]);
     const itemIds = new Map<string, string>();
     for (const l of cart.lines) {
-      const item = (await t.one<{ id: string }>(`insert into order_items(tenant_id,order_id,product_id,variant_id,name,variant_name,unit,unit_label,qty,unit_price,line_total,stock_tracked,note,unit_cost,category_id,category_name,discount,list_price) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) returning id`,
-        [tenantId, o.id, l.product.id, l.variantId, l.product.name, l.variantName, l.product.unit, l.product.unit_label, l.qty, l.unitPrice, l.total, l.product.raw.track_stock, l.note, unitCost(l), l.product.category_id, l.product.category_name ?? '', q.pricing.perLine[l.id] ?? 0, l.listPrice]))!;
+      const base = unitCost(l), oc = await optionCosts(t, l.options), cost = base == null || oc == null ? null : base + oc;
+      const item = (await t.one<{ id: string }>(`insert into order_items(tenant_id,order_id,product_id,variant_id,name,variant_name,unit,unit_label,qty,unit_price,line_total,stock_tracked,note,unit_cost,category_id,category_name,discount,list_price,options,options_text,kind) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21) returning id`,
+        [tenantId, o.id, l.product.id, l.variantId, l.product.name, l.variantName, l.product.unit, l.product.unit_label, l.qty, l.unitPrice, l.total, l.product.raw.track_stock && !l.product.composed, l.note, cost, l.product.category_id, l.product.category_name ?? '', q.pricing.perLine[l.id] ?? 0, l.listPrice, JSON.stringify(l.options.map((x) => ({ id: x.id, group: x.group, name: x.name, price: x.price }))), l.optionsText, l.product.kind]))!;
       itemIds.set(l.id, item.id);
-      if (l.product.raw.track_stock) await reserve(t, tenantId, cart.branchId, { orderId: o.id, itemId: item.id, productId: l.product.id, variantId: l.variantId, qty: l.qty, name: l.product.name });
+      for (const x of l.parts) {
+        await t.q('insert into order_item_components(tenant_id,order_id,order_item_id,product_id,variant_id,per_unit,made) values ($1,$2,$3,$4,$5,$6,$7)', [tenantId, o.id, item.id, x.productId, x.variantId, x.per, x.made]);
+        await reserve(t, tenantId, cart.branchId, { orderId: o.id, itemId: item.id, productId: x.productId, variantId: x.variantId, qty: x.per * l.qty, name: l.product.name, made: x.made });
+      }
     }
+    await fireKitchen(t, tenantId, o.id, cart.lines.map((l) => ({ itemId: itemIds.get(l.id)!, line: l })));
     if (i.link) await t.q(`insert into social_click_events(tenant_id,link_id,kind,order_id) select $1,id,'siparis',$3 from social_campaign_links where code=$2 on conflict do nothing`, [tenantId, i.link, o.id]);
     await recordUsage(t, tenantId, { orderId: o.id, phone, code: cart.couponCode }, q.pricing, itemIds);
     await t.q(`insert into payments(tenant_id,order_id,method,amount) values ($1,$2,$3,$4)`, [tenantId, o.id, i.payMethod, q.total]);
     await t.q(`insert into order_events(tenant_id,order_id,kind,actor) values ($1,$2,'alindi','müşteri')`, [tenantId, o.id]);
     await t.q('delete from cart_items where cart_id=$1', [cart.id]);
     await t.q(`update carts set coupon_code='', source='magaza' where id=$1`, [cart.id]);
-    await emitOrder(t, tenantId, o.id, 'alindi', `siparis:${o.id}:alindi`);
-    const when = `${fmtDay(i.day, { day: 'numeric', month: 'long' })}, ${slot.start}–${slot.end}`;
-    await emitBusiness(t, tenantId, { type: 'yeni_siparis', key: `siparis:${o.id}:alindi`, title: `Yeni sipariş #${orderNo}`, body: `${i.name.trim()}, ${cart.lines.length} ürün, ${money(q.total)}. Teslimat: ${when}.${i.note?.trim() ? ' Müşteri notu var.' : ''}`,
-      safe: `${cart.lines.length} ürün, ${money(q.total)}. Teslimat: ${when}.`, link: `/panel/siparisler/${o.id}`, branchId: cart.branchId, orderId: o.id });
+    if (!masa) await emitOrder(t, tenantId, o.id, 'alindi', `siparis:${o.id}:alindi`);
+    const when = masa ? slot.label : `${fmtDay(i.day, { day: 'numeric', month: 'long' })}, ${slot.label}`, yer = masa ? 'Masa' : i.method === 'pickup' ? 'Gel-al' : 'Teslimat', uyari = i.allergyNote?.trim() ? ' Alerji notu var.' : '';
+    await emitBusiness(t, tenantId, { type: 'yeni_siparis', key: `siparis:${o.id}:alindi`, title: `Yeni sipariş #${orderNo}`, body: `${i.name.trim()}, ${cart.lines.length} ürün, ${money(q.total)}. ${yer}: ${when}.${i.note?.trim() ? ' Müşteri notu var.' : ''}${uyari}`,
+      safe: `${cart.lines.length} ürün, ${money(q.total)}. ${yer}: ${when}.${uyari}`, link: `/panel/siparisler/${o.id}`, branchId: cart.branchId, orderId: o.id });
     return { token, orderNo, orderId: o.id };
   });
 }
@@ -168,6 +195,8 @@ export async function setStatus(t: Tx, tenantId: string, id: string, status: str
   if (status === 'iptal') await releaseOrder(t, tenantId, o, a);
   if (status === 'iade') await releaseUsage(t, id);
   if (status === 'onaylandi') await consumeReservations(t, tenantId, id, a);
+  if (status === 'hazirlaniyor') await consumeReservations(t, tenantId, id, a, true);
+  if (status === 'yolda') await t.q(`update orders set ready_at=coalesce(ready_at,now()) where id=$1`, [id]), await t.q(`update kitchen_order_items set status='hazir', done_at=now(), done_by=$2 where order_id=$1 and status<>'hazir'`, [id, a.name]);
   const paid = status === 'tamamlandi' && o.pay_status === 'bekliyor' && o.pay_method.startsWith('kapida');
   const refund = (status === 'iptal' || status === 'iade') && o.pay_status === 'odendi';
   await syncAssignment(t, tenantId, id, status, a.name);
@@ -175,9 +204,9 @@ export async function setStatus(t: Tx, tenantId: string, id: string, status: str
   if (paid) await t.q(`insert into order_events(tenant_id,order_id,kind,actor) values ($1,$2,'odendi',$3)`, [tenantId, id, a.name]);
   if (paid || refund) await t.q('update payments set status=$2, amount=$3 where order_id=$1', [id, n.pay_status, o.total]);
   await t.q('insert into order_events(tenant_id,order_id,kind,actor,note) values ($1,$2,$3,$4,$5)', [tenantId, id, status, a.name, reason.slice(0, 300)]);
-  await emitOrder(t, tenantId, id, status, `siparis:${id}:${status}${o.attempts ? `:${o.attempts}` : ''}`);
+  if (o.method !== 'masa') await emitOrder(t, tenantId, id, status, `siparis:${id}:${status}${o.attempts ? `:${o.attempts}` : ''}`);
   if (status === 'onaylandi' && o.method === 'delivery' && (await t.one('select auto_assign from tenant_settings'))!.auto_assign) await autoAssign(t, tenantId, o.delivery_date, { name: 'otomatik dağıtım' }, id);
-  if (status === 'tamamlandi') await emitBusiness(t, tenantId, { type: 'siparis_teslim', key: `siparis:${id}:teslim`, title: `#${o.order_no} teslim edildi`, body: `${o.contact_name}, ${money(o.total)}.`, safe: `Sipariş #${o.order_no} tamamlandı.`, link: `/panel/siparisler/${id}`, branchId: o.branch_id, orderId: id });
+  if (status === 'tamamlandi' && o.method !== 'masa') await emitBusiness(t, tenantId, { type: 'siparis_teslim', key: `siparis:${id}:teslim`, title: `#${o.order_no} teslim edildi`, body: `${o.contact_name}, ${money(o.total)}.`, safe: `Sipariş #${o.order_no} tamamlandı.`, link: `/panel/siparisler/${id}`, branchId: o.branch_id, orderId: id });
   return n;
 }
 async function releaseOrder(t: Tx, tenantId: string, o: any, a: Actor) {
@@ -206,6 +235,7 @@ export async function weighItem(t: Tx, tenantId: string, orderId: string, itemId
   const lt = lineTotal(it.unit_price, actual, it.unit);
   await t.q('update order_items set actual_qty=$2, line_total=$3, discount=$4 where id=$1', [itemId, actual, lt, await rescaleItem(t, itemId, actual / it.qty, lt)]);
   if (it.stock_tracked && it.product_id && actual !== it.cur) await adjustOrderItem(t, tenantId, a, { orderId, itemId, branchId: o.branch_id, productId: it.product_id, variantId: it.variant_id, from: it.cur, to: actual, name: it.name, unit: it.unit });
+  else if (!it.stock_tracked && actual !== it.cur) for (const c of await t.q('select c.*, c.per_unit::float8 as per, p.unit from order_item_components c join products p on p.id=c.product_id where c.order_item_id=$1', [itemId])) await adjustOrderItem(t, tenantId, a, { orderId, itemId, branchId: o.branch_id, productId: c.product_id, variantId: c.variant_id, from: Math.round(c.per * it.cur * 1000) / 1000, to: Math.round(c.per * actual * 1000) / 1000, name: it.name, unit: c.unit, made: c.made });
   const { n: sub, d: discount } = (await t.one('select sum(line_total)::int as n, sum(discount)::int as d from order_items where order_id=$1', [orderId]))!, total = sub - discount + o.delivery_fee;
   await t.q('update orders set subtotal=$2, discount=$3, total=$4, updated_at=now() where id=$1', [orderId, sub, discount, total]);
   await t.q('update payments set amount=$2 where order_id=$1', [orderId, total]);
@@ -251,7 +281,7 @@ export async function staffReschedule(t: Tx, tenantId: string, id: string, day: 
 export async function reorder(t: Tx, tenantId: string, cart: any, orderId: string, customerId: string) {
   let skipped = 0;
   if (!isUuid(orderId) || !(await t.one('select 1 from orders where id=$1 and customer_id=$2', [orderId, customerId]))) throw new AppError('Sipariş bulunamadı.');
-  for (const it of await t.q('select product_id, variant_id, qty::float8 as qty from order_items where order_id=$1', [orderId]))
-    try { if (!it.product_id) throw new AppError(''); await addToCart(t, tenantId, cart, { productId: it.product_id, variantId: it.variant_id, qty: it.qty }); } catch (e) { if (!(e instanceof AppError)) throw e; skipped++; }
+  for (const it of await t.q('select product_id, variant_id, qty::float8 as qty, options from order_items where order_id=$1', [orderId]))
+    try { if (!it.product_id) throw new AppError(''); await addToCart(t, tenantId, cart, { productId: it.product_id, variantId: it.variant_id, qty: it.qty, options: it.options.map((x: any) => x.id) }); } catch (e) { if (!(e instanceof AppError)) throw e; skipped++; }
   return skipped;
 }

@@ -14,6 +14,10 @@ Onaylanan işletmenin mağazası, deposu ve yasal sayfaları kendiliğinden olu�
 
 Paketi, süreyi ve durumu buradan yönetirsiniz. **Durdur** mağazayı kapatır, **abonelik askıya alma** yeni siparişi durdurur. İkisi de veri silmez; işletme var olan siparişlerini yönetip verilerini indirebilir.
 
+## Sektörler
+
+**İş kolları → İş kolu ekle** ile yeni iş kolunu, alt türlerini, açılacak kategorileri ve örnek seçenek gruplarını yazın. Kod değişikliği gerekmez; kayıt ekranında hemen görünür. Değişiklik var olan işletmelerin kategorilerini ve ürünlerini değiştirmez.
+
 ## Abonelik
 
 **Abonelik paketleri** ekranında fiyatı, sınırları ve açık modülleri değiştirirsiniz. Değişiklik o paketteki bütün işletmelere uygulanır. Süre dolunca önce ek süre başlar, sonra mağaza siparişe kapanır. Ödeme dışarıda alınır (havale, fatura); işletme ekranından **ödeme kaydet** deyince süre uzar.
