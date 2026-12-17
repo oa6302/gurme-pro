@@ -9,6 +9,7 @@ import { trafficTick } from '@/server/traffic-cron';
 import { TrackConsent } from '@/components/track-consent';
 import { trackOk } from './actions';
 import { BranchForm } from './branch-form';
+import { SAMPLE } from '@/server/sample-store';
 import { inkOn, money, readable } from '@/lib/domain';
 
 type P = { params: Promise<{ slug: string }> };
@@ -39,7 +40,7 @@ export default async function Layout({ children, params }: P & { children: React
     </header>
     <TrackConsent act={trackOk} m={s.key} privacy={`${B}/sayfa/kvkk`} />
     <main id="icerik" className="flex-1 pt-[34px]">
-      {s.closedReason === 'siparise_kapali' && <p className="max-w-[1200px] mx-auto mt-6 px-4"><span className="block rounded-md bg-warn-bg px-4 py-3">Mağazamız kısa bir süre sipariş alamıyor. Ürünlere göz atabilirsiniz.</span></p>}
+      {s.closedReason === 'siparise_kapali' && s.slug !== SAMPLE && <p className="max-w-[1200px] mx-auto mt-6 px-4"><span className="block rounded-md bg-warn-bg px-4 py-3">Mağazamız kısa bir süre sipariş alamıyor. Ürünlere göz atabilirsiniz.</span></p>}
       {children}
     </main>
     <footer className="mt-16 bg-[var(--heading)] text-white"><div className="max-w-[1200px] mx-auto px-4 py-10 grid md:grid-cols-3 gap-8">

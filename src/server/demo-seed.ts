@@ -14,7 +14,7 @@ import { UNITS, type Unit } from '@/lib/domain';
 
 export const DEMO_PW = 'GurmeDeneme2026';
 type P = [string, Unit, number, string, string, number?, boolean?, [string, string][]?];
-const SHOPS: { name: string; slug: string; plan: string; sector: string; slogan: string; title: string; intro: string; colors: string[]; owner: string; cats: Record<string, P[]> }[] = [
+export const SHOPS: { name: string; slug: string; plan: string; sector: string; slogan: string; title: string; intro: string; colors: string[]; owner: string; cats: Record<string, P[]> }[] = [
   { name: 'Anadolu Sofrası', slug: 'gurme-a', plan: 'kurumsal', sector: 'Gurme market', slogan: 'Kahvaltıdan akşam yemeğine', title: 'Pazar kahvaltısının yarısı bizden, yarısı sizden',
     intro: 'Peyniri kestirin, zeytini tarttırın, yumurtayı ekleyin. Hangi gün isterseniz o gün kapınızda.', colors: ['#C8202F', '#F5A11A', '#14264B', '#C8202F'], owner: 'a@deneme.local',
     cats: {
