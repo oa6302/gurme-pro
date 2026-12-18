@@ -1,5 +1,5 @@
 import { saveSectors, sectorDefaults, type SectorPick } from './sectors';
-import { AppError, withPlatform, withTenant, type Tx } from './db';
+import { AppError, isUuid, withPlatform, withTenant, type Tx } from './db';
 import { hashPassword, assertPassword, newToken } from './crypto';
 import { FEATURES, slugify } from '@/lib/domain';
 import { DEFAULT_PAGES } from './content-defaults';
@@ -118,3 +118,29 @@ export async function publishStore(t: Tx, tenantId: string, on: boolean) {
   if (on) { const o = await onboarding(t), miss = o.steps.filter((x) => x.need && !x.done); if (o.status === 'pending') throw new AppError('Başvurunuz onaylandıktan sonra yayınlayabilirsiniz.'); if (o.status !== 'active') throw new AppError('Mağazanız platform yönetimi tarafından durdurulmuş.'); if (miss.length) throw new AppError(`Yayınlamak için önce tamamlayın: ${miss.map((x) => x.text.toLocaleLowerCase('tr')).join('; ')}.`); }
   await t.q('update tenants set published_at=$2 where id=$1', [tenantId, on ? new Date() : null]);
 }
+
+/** Platform yöneticisi işletmenin adını, adresini ve iletişim bilgisini değiştirir. Eski adres boşa çıkar. */
+export async function editTenant(t: Tx, who: { id?: string | null; name: string }, i: { id: string; name: string; slug: string; phone: string; email: string }) {
+  const o = await t.one('select * from tenants where id=$1 for update', [i.id]); if (!o) throw new AppError('İşletme bulunamadı.'); const name = i.name.trim(), slug = slugify(i.slug || o.slug);
+  if (name.length < 2) throw new AppError('İşletme adını yazın.'); if (slug.length < 3 || RESERVED.has(slug)) throw new AppError('Bu mağaza adresi kullanılamaz, başka bir adres yazın.');
+  if (slug !== o.slug && (await t.one('select 1 from tenants where slug=$1', [slug]))) throw new AppError('Bu mağaza adresi başka bir işletmede kullanılıyor.');
+  if (i.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(i.email)) throw new AppError('Geçerli bir e-posta adresi yazın.');
+  await t.q('update tenants set name=$2, slug=$3 where id=$1', [i.id, name, slug]); await t.q('update tenant_settings set phone=$2, email=$3 where tenant_id=$1', [i.id, i.phone.trim(), i.email.trim().toLowerCase()]);
+  await log(t, i.id, who, 'isletme.duzenlendi', { ad: name, adres: slug, eski_adres: o.slug === slug ? undefined : o.slug }); return slug;
+}
+/** İşletmeyi bütün verisiyle siler; geri alınamaz. Başka işletmesi olmayan çalışan hesapları da silinir. Platform yöneticisi hesabına dokunulmaz. */
+export async function deleteTenant(t: Tx, who: { id?: string | null; name: string }, id: string, confirm: string) {
+  const o = isUuid(id) ? await t.one('select id, name, slug from tenants where id=$1 for update', [id]) : null; if (!o) throw new AppError('İşletme bulunamadı.'); if (confirm.trim() !== o.slug) throw new AppError(`Onay için mağaza adresini (${o.slug}) aynen yazın.`);
+  const users = (await t.q<{ user_id: string }>('select user_id from tenant_memberships where tenant_id=$1', [id])).map((u) => u.user_id);
+  const tablolar = (await t.q<{ table_name: string }>(`select c.table_name from information_schema.columns c join information_schema.tables x on x.table_name=c.table_name and x.table_schema=c.table_schema where c.table_schema='public' and c.column_name='tenant_id' and x.table_type='BASE TABLE' and c.table_name<>'tenants'`)).map((r) => r.table_name); let left = [...tablolar];
+  // Yabancı anahtar sırası bilinmediği için tablolar, bağlı satırı kalmayana dek turlarla boşaltılır.
+  for (let pass = 0; left.length && pass < 40; pass++) { const next: string[] = []; for (const tb of left) { await t.q('savepoint sil'); try { await t.q(`delete from "${tb}" where tenant_id=$1`, [id]); await t.q('release savepoint sil'); } catch { await t.q('rollback to savepoint sil'); next.push(tb); } } if (next.length === left.length) break; left = next; }
+  if (left.length) throw new AppError(`İşletme silinemedi, bağlı kayıt kaldı: ${left.slice(0, 5).join(', ')}`);
+  // Silme sırasında tetikleyicilerin yeniden yazdığı satırlar (ör. rapor kuyruğu) son bir turla temizlenir.
+  for (const tb of tablolar) { await t.q('savepoint son'); try { await t.q(`delete from "${tb}" where tenant_id=$1`, [id]); await t.q('release savepoint son'); } catch { await t.q('rollback to savepoint son'); } }
+  await t.q('delete from tenants where id=$1', [id]);
+  for (const u of users) { await t.q('savepoint kul'); try { await t.q('delete from users where id=$1 and not is_platform_admin and not exists (select 1 from tenant_memberships m where m.user_id=$1)', [u]); await t.q('release savepoint kul'); } catch { await t.q('rollback to savepoint kul'); await t.q(`update users set password_hash='', email=email||'.silindi.'||substr(md5(random()::text),1,6) where id=$1 and not is_platform_admin and not exists (select 1 from tenant_memberships m where m.user_id=$1)`, [u]); } }
+  await log(t, null, who, 'isletme.silindi', { ad: o.name, adres: o.slug }); return o.name as string;
+}
+/** Platform yöneticisi mağazayı adımları beklemeden yayına alır veya kaldırır. */
+export async function adminPublish(t: Tx, who: { id?: string | null; name: string }, id: string, on: boolean) { const r = isUuid(id) ? await t.one(`update tenants set published_at=$2 where id=$1 and status='active' returning name`, [id, on ? new Date() : null]) : null; if (!r) throw new AppError('Önce işletmeyi onaylayın veya etkinleştirin.'); await log(t, id, who, on ? 'magaza.yayinlandi' : 'magaza.yayindan_kalkti', { yonetici: true }); }

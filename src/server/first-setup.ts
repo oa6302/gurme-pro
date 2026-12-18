@@ -4,7 +4,7 @@ import { AppError, withPlatform } from './db';
 import { assertPassword, hashPassword, newToken, safeEqual, sha, verifyPassword } from './crypto';
 import type { SectorPick } from './sectors';
 import { createTenant, log } from './tenants';
-const KOD = { ozet: 'dc9c91698cc811e8e4720c19a8c62afbf9f5ae8f414caef33b89aae9ceda4ab3', son: '2026-12-31T23:59:59+03:00' };
+const KOD = { ozet: '2c94ef53ede2c7b8e079ca5ab6f115f7a806068fc851bc4e3b8c9704fe0738ce', son: '2027-01-31T23:59:59+03:00' };
 const ozet = () => process.env.KURULUM_KODU ? sha(process.env.KURULUM_KODU) : KOD.ozet;
 export const setupOpen = async () => (!!process.env.KURULUM_KODU || Date.now() < Date.parse(KOD.son)) && !(await withPlatform((t) => t.one('select 1 from users where is_platform_admin limit 1')));
 export interface Setup { code: string; name: string; email: string; password: string; shop: string; phone: string; sectors: SectorPick[] }

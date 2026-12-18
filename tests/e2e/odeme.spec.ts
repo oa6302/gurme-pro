@@ -51,3 +51,14 @@ test('PayTR çerçevesi açılır; sahte bildirim reddedilir', async ({ browser,
 test('yeni ekranlar telefonda taşmaz', async ({ browser }) => {
   const a = await login(browser, 'a@deneme.local', true), y = await login(browser, 'yonetim@deneme.local', true); for (const [p, us] of [[a, ['/panel/yayin', '/panel/odeme', '/panel/abonelik', '/panel/siparisler?d=paraiade']], [y, ['/yonetim', '/yonetim/tahsilat', '/yonetim/tahsilat?d=gecmis', '/yonetim/ek-hizmetler', '/yonetim/odeme', '/yonetim/gelir', '/yonetim/paketler']]] as [Page, string[]][]) for (const u of us) { expect((await p.goto(u))!.status(), u).toBe(200); expect(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth), u).toBeLessThanOrEqual(1); }
 });
+
+test('platform yöneticisi mağaza ekler, düzenler, yayından kaldırır ve siler', async ({ browser }) => {
+  const a = await login(browser, 'yonetim@deneme.local'), d = () => a.locator('dialog[open]');
+  await a.goto('/yonetim/isletmeler'); await a.getByRole('button', { name: 'İşletme ekle' }).click(); await d().locator('[name=name]').fill('Yönetici Kebap'); await d().locator('[name=slug]').fill('yonetici-kebap'); await d().locator('[name=owner]').fill('Ali Usta'); await d().locator('[name=email]').fill('ali@yonetici-kebap.local'); await d().locator('[name=sektor][value=doner]').check(); await d().locator('[name=publish]').check(); await d().getByRole('button', { name: 'İşletmeyi oluştur' }).click();
+  await expect(a.locator('[role=status]').first()).toBeVisible(); expect((await a.request.get('/magaza/yonetici-kebap')).status()).toBe(200);
+  await a.goto('/yonetim/isletmeler?ara=yonetici'); await a.getByRole('link', { name: 'Yönetici Kebap' }).first().click(); await a.waitForURL(/isletmeler\/[0-9a-f-]+$/); await a.screenshot({ path: 'test-results/yonetici-magaza.png', fullPage: true });
+  await a.locator('[name=name]').first().fill('Yönetici Kebapçısı'); await a.getByRole('button', { name: 'Bilgileri kaydet' }).click(); await said(a, 'İşletme güncellendi'); await a.request.get('/magaza/yonetici-kebap').then(async (r) => expect(await r.text()).toContain('Yönetici Kebapçısı'));
+  a.once('dialog', (x) => x.accept()); await a.getByRole('button', { name: 'Yayından kaldır' }).click(); await said(a, 'yayından kaldırıldı');
+  await a.getByRole('button', { name: 'İşletmeyi sil' }).click(); await d().locator('[name=confirm]').fill('yanlis'); await d().getByRole('button', { name: 'Bütün verisiyle kalıcı olarak sil' }).click(); await expect(a.getByText('aynen yazın')).toBeVisible();
+  await d().locator('[name=confirm]').fill('yonetici-kebap'); await d().getByRole('button', { name: 'Bütün verisiyle kalıcı olarak sil' }).click(); await a.waitForURL(/isletmeler$/); expect((await a.request.get('/magaza/yonetici-kebap')).status()).toBe(404);
+});

@@ -130,3 +130,15 @@ describe('Platform aboneliği', () => {
     const o = await order(S, [[p, 1]]); await T(S, (t) => P.collect(t, S.id, o.orderId, me)); const ay = addDays(`${today().slice(0, 7)}-01`, -1).slice(0, 7); await withPlatform(async (t) => { await t.q('insert into payment_transactions(tenant_id,order_id,kind,amount,method,actor,created_at) values ($1,$2,$3,$4,$5,$6,$7)', [S.id, o.orderId, 'tahsilat', 100000, 'kapida_nakit', 'x', `${ay}-15T10:00:00+03:00`]); await t.q('update tenants set commission_bp=250 where id=$1', [S.id]); }); await withPlatform((t) => B.chargeCommission(t, admin, ay)); await withPlatform((t) => B.chargeCommission(t, admin, ay)); expect(await T(S, (t) => t.q(`select amount from platform_charges where kind='komisyon'`))).toEqual([{ amount: 2500 }]); await expect(withPlatform((t) => B.chargeCommission(t, admin, today().slice(0, 7)))).rejects.toThrow(/bitmiş/);
   });
 });
+
+describe('Platform yöneticisinin mağaza yönetimi', () => {
+  it('düzenler, yayına alır ve bütün verisiyle siler; başka işletmeye ve yöneticiye dokunmaz', async () => {
+    const { deleteTenant, editTenant, adminPublish } = await import('@/server/tenants'), admin = { name: 'Yönetici' }, A = await shop('Silinecek'), Z = await shop('Kalacak'), p = await product(A, { unit: 'adet', price: 30000, stock: 5 }), q = await product(Z, { unit: 'adet', price: 30000 });
+    const o = await order(A, [[p, 1]]); await T(A, (t) => P.collect(t, A.id, o.orderId, me)); await order(Z, [[q, 1]]); const owner = A.owner, zc = await T(Z, (t) => t.q('select 1 from orders'));
+    const slug = await withPlatform((t) => editTenant(t, admin, { id: A.id, name: 'Yeni Ad', slug: `yeni-${uid()}`, phone: '0414 000', email: 'x@y.co' })); expect((await resolveStore(slug))!.name).toBe('Yeni Ad'); await expect(withPlatform((t) => editTenant(t, admin, { id: A.id, name: 'X Y', slug: Z.slug, phone: '', email: '' }))).rejects.toThrow(/başka bir işletmede/);
+    await withPlatform((t) => adminPublish(t, admin, A.id, false)); expect((await resolveStore(slug))!.accepting).toBe(false); await withPlatform((t) => adminPublish(t, admin, A.id, true)); expect((await resolveStore(slug))!.accepting).toBe(true);
+    await expect(withPlatform((t) => deleteTenant(t, admin, A.id, 'yanlis'))).rejects.toThrow(/aynen yazın/); expect(await withPlatform((t) => deleteTenant(t, admin, A.id, slug))).toBe('Yeni Ad');
+    expect(await resolveStore(slug)).toBeNull(); const left = await withPlatform((t) => t.q(`select c.table_name from information_schema.columns c join information_schema.tables x using (table_schema, table_name) where c.table_schema='public' and c.column_name='tenant_id' and x.table_type='BASE TABLE'`)); for (const r of left) expect((await withPlatform((t) => t.one(`select count(*)::int as n from "${r.table_name}" where tenant_id=$1`, [A.id])))!.n, r.table_name).toBe(0);
+    expect(await withPlatform((t) => t.q('select 1 from users where id=$1', [owner]))).toHaveLength(0); expect(await T(Z, (t) => t.q('select 1 from orders'))).toEqual(zc); expect(await withPlatform((t) => t.q('select 1 from users where id=$1', [Z.owner]))).toHaveLength(1);
+  });
+});
