@@ -1,8 +1,9 @@
 'use server';
 import { after } from 'next/server';
 import { AppError, withPlatform } from '@/server/db';
-import { clientIp, closeStaffSession, f, openStaffSession, rateLimit, run, staffSession } from '@/server/web';
-import { assertPassword, checkTotp, hashPassword, seal, sha, unseal, verifyPassword } from '@/server/crypto';
+import { clientIp, closeStaffSession, f, openStaffSession, rateLimit, run, staffSession, Sudo } from '@/server/web';
+import { assertPassword, hashPassword, sha, verifyPassword } from '@/server/crypto';
+import * as A from '@/server/account';
 import { alertPlatform, startReset } from '@/server/notify';
 import { createTenant } from '@/server/tenants';
 import { picksOf } from '@/server/sectors';
@@ -17,21 +18,41 @@ export const login = async (fd: FormData) => run(async () => {
   return { redirect: u!.totp_enabled ? `!/giris/dogrula?sonra=${encodeURIComponent(next)}` : `!${next}` };
 });
 export const verify2fa = async (fd: FormData) => run(async () => {
-  const s = await staffSession(); if (!s) throw new AppError('Yeniden giriş yapın.'); await rateLimit(`2fa:${s.id}`, 6, 15); const u = await withPlatform((t) => t.one('select totp_secret from users where id=$1', [s.id]));
-  if (!checkTotp(unseal(u!.totp_secret), f.s(fd, 'code', 10))) throw new AppError('Kod hatalı veya süresi geçmiş.'); await withPlatform((t) => t.q('update sessions set mfa_ok=true where token_hash=$1', [s.token_hash])); return { redirect: `!${safe(f.s(fd, 'sonra'), s.is_platform_admin ? '/yonetim' : '/panel')}` };
+  const s = await staffSession(); if (!s) throw new AppError('Yeniden giriş yapın.'); await rateLimit(`2fa:${s.id}`, 6, 15);
+  await withPlatform(async (t) => { await A.checkSecondFactor(t, s as A.Me, f.s(fd, 'code', 20)); await t.q('update sessions set mfa_ok=true where token_hash=$1', [s.token_hash]); });
+  return { redirect: `!${safe(f.s(fd, 'sonra'), s.is_platform_admin ? '/yonetim' : '/panel')}` };
 });
 export const logout = async () => run(async () => { await closeStaffSession(); return { redirect: '!/giris' }; });
 export const forgot = async (fd: FormData) => run(async () => { const email = f.s(fd, 'email', 150).toLowerCase(); await rateLimit(`sifre:${email}`, 3, 60); const u = await withPlatform((t) => t.one('select id from users where email=$1', [email])); if (u) after((await startReset({ tenantId: null, subject: 'user', id: u.id, email })).send); return { message: 'Bu e-posta kayıtlıysa şifre yenileme bağlantısı gönderildi.' }; });
 export const reset = async (fd: FormData) => run(async () => {
   const pw = String(fd.get('password') ?? ''); assertPassword(pw); const h = await hashPassword(pw);
-  await withPlatform(async (t) => { const k = await t.one(`update auth_tokens set used_at=now() where token_hash=$1 and subject='user' and used_at is null and expires_at>now() returning subject_id`, [sha(f.s(fd, 'token'))]); if (!k) throw new AppError('Bağlantının süresi dolmuş veya daha önce kullanılmış. Yeni bir bağlantı isteyin.'); await t.q('update users set password_hash=$2 where id=$1', [k.subject_id, h]); await t.q('delete from sessions where user_id=$1', [k.subject_id]); }); return { redirect: '/giris', message: 'Şifreniz kaydedildi. Giriş yapabilirsiniz.' };
+  await withPlatform(async (t) => { const k = await t.one(`update auth_tokens set used_at=now() where token_hash=$1 and subject='user' and used_at is null and expires_at>now() returning subject_id`, [sha(f.s(fd, 'token'))]); if (!k) throw new AppError('Bağlantının süresi dolmuş veya daha önce kullanılmış. Yeni bir bağlantı isteyin.'); await t.q('update users set password_hash=$2, password_changed_at=now() where id=$1', [k.subject_id, h]); await t.q('delete from sessions where user_id=$1', [k.subject_id]); }); return { redirect: '/giris', message: 'Şifreniz kaydedildi. Giriş yapabilirsiniz.' };
 });
 // ── Hesap güvenliği (panel ve yönetim ortak) ──
 const me = async () => { const s = await staffSession(); if (!s || (s.totp_enabled && !s.mfa_ok)) throw new AppError('Oturumunuz kapanmış. Yeniden giriş yapın.'); return s; };
 export const confirmMe = async (fd: FormData) => run(async () => { const s = await me(); await rateLimit(`onay:${s.id}`, 6, 15); const u = await withPlatform((t) => t.one('select password_hash from users where id=$1', [s.id])); if (!(await verifyPassword(String(fd.get('password') ?? ''), u!.password_hash))) throw new AppError('Şifre hatalı.'); await withPlatform((t) => t.q('update sessions set confirmed_at=now() where token_hash=$1', [s.token_hash])); });
-export const changePassword = async (fd: FormData) => run(async () => { const s = await me(); await rateLimit(`sifre-degis:${s.id}`, 6, 15); const u = await withPlatform((t) => t.one('select password_hash from users where id=$1', [s.id])); if (!(await verifyPassword(String(fd.get('old') ?? ''), u!.password_hash))) throw new AppError('Mevcut şifreniz hatalı.'); const pw = String(fd.get('password') ?? ''); assertPassword(pw); const h = await hashPassword(pw); await withPlatform(async (t) => { await t.q('update users set password_hash=$2 where id=$1', [s.id, h]); await t.q('delete from sessions where user_id=$1 and token_hash<>$2', [s.id, s.token_hash]); }); return { message: 'Şifreniz değişti, diğer cihazlardaki oturumlar kapatıldı.' }; });
-export const enable2fa = async (fd: FormData) => run(async () => { const s = await me(), sec = f.s(fd, 'secret', 64); if (!/^[A-Z2-7]{32}$/.test(sec) || !checkTotp(sec, f.s(fd, 'code', 10))) throw new AppError('Kod hatalı. Uygulamadaki güncel kodu yazın.'); await withPlatform(async (t) => { await t.q('update users set totp_secret=$2, totp_enabled=true where id=$1', [s.id, seal(sec)]); await t.q('update sessions set mfa_ok=true where token_hash=$1', [s.token_hash]); await t.q('delete from sessions where user_id=$1 and token_hash<>$2', [s.id, s.token_hash]); }); return { message: 'İki adımlı doğrulama açıldı.' }; });
-export const disable2fa = async (fd: FormData) => run(async () => { const s = await me(); await rateLimit(`2fa-kapat:${s.id}`, 6, 15); const u = await withPlatform((t) => t.one('select password_hash from users where id=$1', [s.id])); if (!(await verifyPassword(String(fd.get('password') ?? ''), u!.password_hash))) throw new AppError('Şifreniz hatalı.'); await withPlatform((t) => t.q('update users set totp_secret=null, totp_enabled=false where id=$1', [s.id])); return { message: 'İki adımlı doğrulama kapatıldı.' }; });
+export const changePassword = async (fd: FormData) => run(async () => {
+  const s = await me(); await rateLimit(`sifre-degis:${s.id}`, 6, 15); const u = await withPlatform((t) => t.one('select password_hash from users where id=$1', [s.id]));
+  if (!(await verifyPassword(String(fd.get('old') ?? ''), u!.password_hash))) throw new AppError('Mevcut şifreniz hatalı.');
+  const pw = String(fd.get('password') ?? ''); if (fd.has('password2') && pw !== String(fd.get('password2') ?? '')) throw new AppError('Yeni şifre ile tekrarı aynı değil.');
+  assertPassword(pw, { email: s.email }); if (await verifyPassword(pw, u!.password_hash)) throw new AppError('Yeni şifre mevcut şifrenizle aynı olamaz.');
+  const h = await hashPassword(pw); await withPlatform(async (t) => { await t.q('update users set password_hash=$2 where id=$1', [s.id, h]); await t.q('delete from sessions where user_id=$1 and token_hash<>$2', [s.id, s.token_hash]); });
+  await A.passwordChanged(s as A.Me); return { message: 'Şifreniz değişti, diğer cihazlardaki oturumlar kapatıldı.' };
+});
+/** 2FA kurulumu, oturum yönetimi ve kurtarma kodları kimlik yeniden doğrulanmadan yapılamaz. */
+const fresh = async () => { const s = await me(); if (!s.fresh) throw new Sudo(); return s as A.Me; };
+export const start2fa = async () => run(async () => { await A.startSetup(await fresh()); });
+export const cancel2fa = async () => run(async () => { await A.cancelSetup((await me()) as A.Me); return { message: 'Kurulum iptal edildi; karekod artık geçersiz.' }; });
+export const enable2fa = async (fd: FormData) => run(async () => { const s = await me(); await rateLimit(`2fa-kur:${s.id}`, 8, 15); const codes = await A.finishSetup(s as A.Me, f.s(fd, 'code', 10)); return { message: 'İki adımlı doğrulama açıldı.', data: { codes } }; });
+export const disable2fa = async (fd: FormData) => run(async () => {
+  const s = await me(); await rateLimit(`2fa-kapat:${s.id}`, 6, 15); const u = await withPlatform((t) => t.one('select password_hash from users where id=$1', [s.id]));
+  if (!(await verifyPassword(String(fd.get('password') ?? ''), u!.password_hash))) throw new AppError('Şifreniz hatalı.');
+  await A.disableTotp(s as A.Me, f.s(fd, 'code', 20)); return { message: 'İki adımlı doğrulama kapatıldı.' };
+});
+export const newRecovery = async () => run(async () => { const codes = await A.regenerateCodes(await fresh()); return { message: 'Yeni kurtarma kodları oluşturuldu.', data: { codes } }; });
+export const endSession = async (fd: FormData) => run(async () => { await A.endSession(await fresh(), f.s(fd, 'id', 40)); return { message: 'Oturum kapatıldı.' }; });
+export const endOthers = async () => run(async () => { const n = await A.endOtherSessions(await fresh()); return { message: n ? `${n} oturum kapatıldı.` : 'Başka açık oturum yoktu.' }; });
+export const saveProfile = async (fd: FormData) => run(async () => { await A.renameMe((await me()) as A.Me, f.s(fd, 'name', 120)); return { message: 'Bilgileriniz kaydedildi.' }; });
 // ── Başvuru ──
 const needPicks = (fd: FormData) => { const p = picksOf(fd); if (!p.length) throw new AppError('Ne sattığınızı seçin. Birden çok seçebilirsiniz.'); return p; };
 export const apply = async (fd: FormData) => run(async () => {

@@ -33,6 +33,7 @@ export const BIZ: Record<string, { name: string; perm: string; pref?: string; ge
   haftalik_rapor: { name: 'Haftalık rapor', perm: 'rapor', pref: 'haftalik_rapor', genel: true, email: true, priority: 3 },
   abonelik: { name: 'Abonelik', perm: 'abonelik', genel: true, email: true, priority: 1 },
   destek: { name: 'Destek yanıtı', perm: 'destek', genel: true, email: true, priority: 2 },
+  guvenlik: { name: 'Hesap güvenliği', perm: '', genel: true, email: true, priority: 1 },
 };
 export const BIZ_PREFS = [
   ['yeni_siparis', 'Yeni sipariş, ödeme ve teslim bildirimleri'], ['iptal', 'İptal ve teslimat değişiklikleri'], ['stok', 'Stok uyarıları ve ürün önerileri'], ['hatirlatma', 'Teslimat hatırlatmaları'], ['odeme', 'Tedarikçi ödeme hatırlatmaları'],
@@ -163,6 +164,12 @@ export const PLATFORM: Record<string, string> = { yeni_isletme: 'Yeni işletme',
 export async function emitPlatform(t: Tx, e: { type: keyof typeof PLATFORM & string; key: string; title: string; body: string; link: string; priority?: number }) {
   for (const u of await t.q('select id, email from users where is_platform_admin'))
     await write(t, { tenantId: null, audience: 'platform', userId: u.id, type: e.type, key: e.key, priority: e.priority ?? 2, title: e.title, body: e.body, link: e.link }, { email: { to: u.email, body: e.body }, push: { body: e.body } });
+}
+/** Hesap güvenliği bildirimi yalnızca hesabın sahibine gider. Gizli anahtar, kod veya şifre içermez.
+    İşletme hesabında o işletmenin panelinde, yönetici hesabında yönetim panelinde görünür; e-posta ayarlıysa e-postayla da gider. */
+export async function emitAccount(t: Tx, u: { id: string; email: string; tenantId: string | null; admin: boolean }, e: { key: string; title: string; body: string; link: string }) {
+  const tenantId = u.tenantId ?? null; if (!tenantId && !u.admin) return;
+  await write(t, { tenantId, audience: tenantId ? 'isletme' : 'platform', userId: u.id, type: 'guvenlik', key: `guvenlik:${e.key}`, priority: 1, title: e.title, body: e.body, link: e.link }, { email: { to: u.email, body: e.body }, push: { body: e.title } });
 }
 /** Asıl işlemi bozmadan platforma haber verir. */
 export const alertPlatform = (e: Parameters<typeof emitPlatform>[1]) => withPlatform((t) => emitPlatform(t, e)).catch((x) => console.error('[bildirim]', (x as Error).message));

@@ -9,6 +9,7 @@ import { entitlements, resolveStore, type Ent, type Store } from './tenants';
 import { customerByToken } from './customers';
 import { dispatch } from './dispatch';
 import { parseMoney, parseQty } from '@/lib/domain';
+import { deviceLabel } from '@/lib/device';
 
 export type Result = { ok: boolean; message?: string; redirect?: string; data?: any; sudo?: boolean };
 /** Hassas işlem: son 15 dakikada şifre girilmemişse ekran şifre sorar, işlem ancak sonra yapılır. */
@@ -53,13 +54,23 @@ export async function rateLimit(key: string, max: number, minutes: number) {
 const STAFF = 'gp_oturum';
 export async function openStaffSession(userId: string, mfaOk: boolean) {
   const token = newToken();
-  await withPlatform(async (t) => { const m = await t.one('select tenant_id from tenant_memberships where user_id=$1 and active order by created_at limit 1', [userId]); await t.q(`insert into sessions(token_hash,user_id,tenant_id,mfa_ok,expires_at) values ($1,$2,$3,$4, now()+interval '14 days')`, [sha(token), userId, m?.tenant_id ?? null, mfaOk]); await t.q('update users set last_login_at=now() where id=$1', [userId]); });
+  const device = deviceLabel((await headers()).get('user-agent')).slice(0, 80);
+  await withPlatform(async (t) => {
+    const m = await t.one('select tenant_id from tenant_memberships where user_id=$1 and active order by created_at limit 1', [userId]);
+    await t.q(`insert into sessions(token_hash,user_id,tenant_id,mfa_ok,expires_at,device) values ($1,$2,$3,$4, now()+interval '14 days',$5)`, [sha(token), userId, m?.tenant_id ?? null, mfaOk, device]); await t.q('update users set last_login_at=now() where id=$1', [userId]);
+    // İlk kez görülen cihaz: hesap sahibine haber ver (hesabın ilk cihazı hariç).
+    const known = await t.one<{ n: number }>('select count(*)::int n from user_known_devices where user_id=$1', [userId]);
+    const fresh = await t.one(`insert into user_known_devices(user_id,device_hash,device) values ($1,$2,$3) on conflict (user_id,device_hash) do update set last_seen_at=now() returning (xmax = 0) as added`, [userId, sha(`cihaz:${device}`), device]);
+    if (fresh?.added && known!.n > 0) { const u = await t.one('select email, is_platform_admin from users where id=$1', [userId]); const { emitAccount } = await import('./notify');
+      await emitAccount(t, { id: userId, email: u!.email, tenantId: m?.tenant_id ?? null, admin: u!.is_platform_admin }, { key: `cihaz:${sha(device + Date.now()).slice(0, 12)}`, title: 'Yeni bir cihazdan giriş yapıldı', body: `Hesabınıza ${device} ile giriş yapıldı. Bu siz değilseniz Hesabım sayfasından diğer oturumları kapatın ve şifrenizi değiştirin.`, link: m?.tenant_id ? '/panel/hesap' : '/yonetim/hesap' }); }
+  });
   (await cookies()).set(STAFF, token, jar(14 * 86400));
 }
 export async function closeStaffSession() { const c = await cookies(), tk = c.get(STAFF)?.value; if (tk) await withPlatform((t) => t.q('delete from sessions where token_hash=$1', [sha(tk)])); c.delete(STAFF); }
 export const staffSession = cache(async () => {
   const tk = (await cookies()).get(STAFF)?.value; if (!tk) return null;
-  return (await withPlatform((t) => t.one(`select s.token_hash, s.tenant_id, s.mfa_ok, u.id, u.email, u.name, u.is_platform_admin, u.totp_enabled, s.confirmed_at > now()-make_interval(secs => $2) as fresh from sessions s join users u on u.id=s.user_id where s.token_hash=$1 and s.expires_at>now()`, [sha(tk), 60 * Number(process.env.CONFIRM_MINUTES ?? 15)]))) ?? null;
+  return (await withPlatform(async (t) => { const s = await t.one(`select s.token_hash, s.tenant_id, s.mfa_ok, s.last_seen_at < now()-interval '5 minutes' as stale, u.id, u.email, u.name, u.is_platform_admin, u.totp_enabled, s.confirmed_at > now()-make_interval(secs => $2) as fresh from sessions s join users u on u.id=s.user_id where s.token_hash=$1 and s.expires_at>now()`, [sha(tk), 60 * Number(process.env.CONFIRM_MINUTES ?? 15)]);
+    if (s?.stale) await t.q('update sessions set last_seen_at=now() where token_hash=$1', [s.token_hash]); return s; })) ?? null;
 });
 export interface Ctx { user: { id: string; name: string; email: string; totp: boolean; admin: boolean }; tenantId: string; tenant: { name: string; slug: string; status: string; status_note: string }; role: string; roleName: string; branchId: string | null; perms: Set<string>; ent: Ent; sub: { status: string; current_end: Date; plan: string; period: string }; readOnly: boolean; tx: <T>(fn: (t: Tx) => Promise<T>) => Promise<T>; who: { id: string; name: string; branchId: string | null } }
 export const panelCtx = cache(async (): Promise<Ctx | null> => {
