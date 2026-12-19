@@ -24,6 +24,9 @@ export const BIZ: Record<string, { name: string; perm: string; pref?: string; ge
   tekrar: { name: 'Tekrarlayan sipariş', perm: 'siparis', pref: 'yeni_siparis', priority: 2 },
   kampanya: { name: 'Kampanya', perm: 'kampanya', genel: true, email: true, priority: 2 },
   satinalma: { name: 'Satın alma', perm: 'satinalma', pref: 'stok', genel: true, priority: 2 },
+  tedarik: { name: 'Tedarik, teslimat ve fatura', perm: 'satinalma', pref: 'stok', genel: true, email: true, priority: 2 },
+  tedarik_onay: { name: 'Onay bekleyen satın alma ve mal kabul', perm: 'satinalma_onay', genel: true, email: true, priority: 1 },
+  tedarik_odeme: { name: 'Tedarikçi ödemesi', perm: 'cari', pref: 'odeme', genel: true, email: true, priority: 1 },
   urun: { name: 'Ürün önerisi', perm: 'urun', pref: 'stok', genel: true, priority: 3 },
   hatirlatma: { name: 'Teslimat hatırlatması', perm: 'siparis', pref: 'hatirlatma', priority: 2 },
   gunluk_rapor: { name: 'Günlük özet', perm: 'rapor', pref: 'gunluk_rapor', genel: true, email: true, priority: 3 },
@@ -32,10 +35,10 @@ export const BIZ: Record<string, { name: string; perm: string; pref?: string; ge
   destek: { name: 'Destek yanıtı', perm: 'destek', genel: true, email: true, priority: 2 },
 };
 export const BIZ_PREFS = [
-  ['yeni_siparis', 'Yeni sipariş, ödeme ve teslim bildirimleri'], ['iptal', 'İptal ve teslimat değişiklikleri'], ['stok', 'Stok uyarıları ve ürün önerileri'], ['hatirlatma', 'Teslimat hatırlatmaları'],
+  ['yeni_siparis', 'Yeni sipariş, ödeme ve teslim bildirimleri'], ['iptal', 'İptal ve teslimat değişiklikleri'], ['stok', 'Stok uyarıları ve ürün önerileri'], ['hatirlatma', 'Teslimat hatırlatmaları'], ['odeme', 'Tedarikçi ödeme hatırlatmaları'],
   ['yorum', 'Müşteri yorumu, talep ve mesajları'], ['gunluk_rapor', 'Günlük özet'], ['haftalik_rapor', 'Haftalık rapor'], ['personel', 'Personele de gönder (kapalıysa yalnızca işletme sahibi alır)'], ['eposta', 'E-posta bildirimleri'], ['push', 'Tarayıcı ve telefon bildirimleri'],
 ] as const;
-export const BIZ_DEFAULT = { yeni_siparis: true, iptal: true, stok: true, hatirlatma: true, yorum: true, gunluk_rapor: true, haftalik_rapor: true, personel: true, eposta: true, push: true, onceki_gun_saat: '18:00', once_saat: 2, ozet_saat: '21:00', saklama_gun: 180 };
+export const BIZ_DEFAULT = { yeni_siparis: true, odeme: true, iptal: true, stok: true, hatirlatma: true, yorum: true, gunluk_rapor: true, haftalik_rapor: true, personel: true, eposta: true, push: true, onceki_gun_saat: '18:00', once_saat: 2, ozet_saat: '21:00', saklama_gun: 180 };
 export type BizNotify = typeof BIZ_DEFAULT;
 
 /** zorunlu: siparişin kendisi için gereken işlem bildirimi, kapatılamaz. pazarlama: yalnızca açık izinle gider. */

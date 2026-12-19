@@ -12,7 +12,7 @@ export function proxy(req: NextRequest) {
   h.set('x-yol', path + req.nextUrl.search);
   const local = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(host) || host.endsWith('.vercel.app');
   if (front[host] && path === '/') return NextResponse.redirect(`${(req.headers.get('x-forwarded-proto') ?? req.nextUrl.protocol).replace(':', '')}://${host}${front[host]}`);
-  if (own.has(host) || local || /^\/(medya|api|_next|bildirim|git)\//.test(path) || path === '/sw.js' || path === '/isletme.webmanifest') return NextResponse.next({ request: { headers: h } });
+  if (own.has(host) || local || /^\/(medya|api|_next|bildirim|git|q)\//.test(path) || path === '/sw.js' || path === '/isletme.webmanifest') return NextResponse.next({ request: { headers: h } });
   if (/^\/(panel|yonetim|giris|basvuru|kurulum|magaza|kurye)(\/|$)/.test(path)) return NextResponse.redirect(new URL(path, process.env.APP_URL ?? 'http://localhost:3000'));
   const url = req.nextUrl.clone(); url.pathname = `/magaza/h~${host.split(':')[0]}${path === '/' ? '' : path}`;
   return NextResponse.rewrite(url, { request: { headers: h } });

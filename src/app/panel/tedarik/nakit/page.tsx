@@ -1,0 +1,21 @@
+import { PackLock } from '@/components/pack-lock';
+import { panel } from '@/server/web';
+import { cashFlow } from '@/server/procurement';
+import { ActionButton, ActionForm, Dialog } from '@/components/client';
+import { Flow } from '@/components/charts';
+import { Card, Empty, Field, Input, Note, PageHead, Select, Stat } from '@/components/ui';
+import { planItemAdd, planItemDone } from '../../tedarik-actions';
+import { short, TedTabs } from '../common';
+import { money, today } from '@/lib/domain';
+export const metadata = { title: 'Nakit akışı' };
+export default async function Page() {
+  const c = await panel('cari'); if (!c.ent.odeme_plani) return <PackLock title="Nakit akışı" text="7, 15 ve 30 günlük nakit akışı tahmini üst paketlerdedir. Ödeme takvimi paketinizde açık." />;
+  const f = await c.tx((t) => cashFlow(t, c.branchId)), M = (n: number) => money(Math.round(n));
+  return <><PageHead title="Nakit akışı" sub="Önümüzdeki günlerde ödenecek ve tahsil edilmesi beklenen tutarlar. Bu bir tahmindir; gerçekleşmiş kasa ve banka bakiyesinden ayrıdır.">
+    <Dialog label="Beklenen tahsilat veya gider ekle" title="Nakit planına ekle"><ActionForm action={planItemAdd} submit="Ekle" submitClass="btn mt-4" className="grid sm:grid-cols-2 gap-4"><Field label="Tür"><Select name="kind" options={[['gider', 'Planlı gider (kira, maaş...)'], ['tahsilat', 'Beklenen tahsilat']]} /></Field><Field label="Açıklama"><Input name="title" required maxLength={80} /></Field><Field label="Tutar (₺)"><Input name="amount" inputMode="decimal" required /></Field><Field label="Tarih"><Input type="date" name="due" min={today()} required /></Field></ActionForm></Dialog></PageHead><TedTabs c={c} active="/nakit" />
+    <div className="grid grid-cols-2 xl:grid-cols-4 gap-3"><Stat label="Kasada olması gereken (gerçekleşen)" value={f.cash != null ? M(f.cash) : 'Kasa sayılmadı'} note={f.cashCounted ? 'Son sayım ve sonraki nakit hareketlerine göre' : 'Gelir, gider ve kasa bölümünden sayım yapın'} /><Stat label="Banka bakiyesi" value="Bağlı değil" note="Banka entegrasyonu olmadığı için gösterilmez" /><Stat label="Vadesi geçmiş tedarikçi borcu" value={M(f.late)} tone={f.late > 0 ? 'bad' : undefined} /><Stat label="Bekleyen sipariş tahsilatı" value={M(f.openOrders.n)} note={`${f.openOrders.c} açık siparişin ödenmemiş kısmı`} /></div>
+    <div className="grid md:grid-cols-3 gap-4 mt-6">{f.windows.map((w) => <Card key={w.days} title={`Önümüzdeki ${w.days} gün`}><p className="mb-2">Önümüzdeki {w.days} gün içinde <b>{M(w.supplier)}</b> tedarikçi ödemesi planlanmıştır.</p><dl className="grid grid-cols-[1fr_auto] gap-y-1"><dt>Tedarikçi ödemesi</dt><dd className="text-right">−{M(w.supplier)}</dd><dt>Planlı gider</dt><dd className="text-right">−{M(w.expenses)}</dd><dt>Beklenen tahsilat</dt><dd className="text-right">+{M(w.planned_in)}</dd><dt>Açık sipariş tahsilatı</dt><dd className="text-right">+{M(w.open_orders)}</dd><dt className="font-bold">Tahmini fark</dt><dd className={`text-right font-bold ${w.net < 0 ? 'text-red' : ''}`}>{M(w.net)}</dd></dl></Card>)}</div>
+    {f.late > 0 && <div className="mt-4"><Note tone="red">Gecikmiş {M(f.late)} borç yukarıdaki pencerelere dahil değildir; önce bunları planlayın.</Note></div>}
+    <Card title="Günlük giriş ve çıkış tahmini (30 gün)" className="mt-6"><Flow unit="₺" rows={f.series.map((s) => ({ key: s.day, label: short(s.day), ins: Math.round(s.in / 100), outs: Math.round(s.out / 100) }))} /></Card>
+    <Card title="İşletmenin girdiği plan kalemleri" className="mt-6">{f.plan.length ? <ul className="divide-y">{f.plan.map((p) => <li key={p.id} className="py-2.5 flex flex-wrap gap-3 items-center"><span className="w-24">{short(p.due_on)}</span><span className="flex-1">{p.title}<span className="block text-mute text-[.9rem]">{p.kind === 'gider' ? 'Planlı gider' : 'Beklenen tahsilat'}</span></span><b className={p.kind === 'gider' ? 'text-red' : 'text-good'}>{p.kind === 'gider' ? '−' : '+'}{money(p.amount)}</b><ActionButton action={planItemDone} hidden={{ id: p.id }}>Gerçekleşti / kaldır</ActionButton></li>)}</ul> : <Empty title="Plan kalemi yok" text="Kira, maaş gibi planlı giderleri ve beklediğiniz tahsilatları ekleyin; tahmine katılır." />}</Card></>;
+}

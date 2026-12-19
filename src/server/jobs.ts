@@ -10,6 +10,7 @@ import { runRecurring } from './recurring';
 import { publishDue, syncAccounts } from './social';
 import { weeklyForecast } from './forecasting';
 import { scanAlerts } from './warehouse';
+import { scanPayments } from './procurement';
 import { groupCustomers, tickCampaigns } from './campaigns';
 import { addDays, fmtDay, fmtQty, money, slotInstant, today, weekday } from '@/lib/domain';
 
@@ -75,6 +76,7 @@ export async function runDaily(now = new Date()) {
   const yenileme = await openRenewals(now), subscription = { ...(await runSubscriptionCycle(now)), yenileme }, day = today(now); let reports = 0;
   await eachTenant(async (t, ten, p) => {
     await scanAlerts(t, ten.id, now);
+    await scanPayments(t, ten.id, now);
     await storedReport(t, ten.id, 'gunluk', addDays(day, -1));
     const end = addDays(day, -weekday(day)), w = await storedReport(t, ten.id, 'haftalik', end);
     if (w.created) reports++;

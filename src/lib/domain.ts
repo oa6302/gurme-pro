@@ -107,6 +107,8 @@ export const FEATURES: { key: string; name: string; kind: 'limit' | 'flag' }[] =
   { key: 'alan_adi', name: 'Özel alan adı', kind: 'flag' }, { key: 'mobil_uygulama', name: 'Markaya özel Android uygulaması', kind: 'flag' },
   { key: 'whatsapp', name: 'WhatsApp Business bağlantısı', kind: 'flag' }, { key: 'tekrar_siparis', name: 'Tekrarlayan sipariş', kind: 'flag' }, { key: 'sosyal', name: 'Sosyal medya içerik merkezi', kind: 'flag' }, { key: 'sosyal_zamanli', name: 'Zamanlanmış paylaşım', kind: 'flag' }, { key: 'yapay_zeka', name: 'Danışmana aylık soru sayısı', kind: 'limit' },
   { key: 'oncelikli_destek', name: 'Öncelikli destek', kind: 'flag' },
+  { key: 'tedarik', name: 'Tedarikçi, fatura arşivi ve cari hesap', kind: 'flag' }, { key: 'odeme_plani', name: 'Taksitli ödeme planı ve nakit akışı', kind: 'flag' }, { key: 'qr', name: 'QR kod ve etiket sistemi', kind: 'flag' },
+  { key: 'tedarik_ai', name: 'Yapay zekâ tedarik ve ödeme danışmanı', kind: 'flag' }, { key: 'fatura_okuma', name: 'Fatura fotoğrafından okuma', kind: 'flag' }, { key: 'efatura', name: 'E-Fatura entegrasyonu (sağlayıcı bağlantısı gerekir)', kind: 'flag' },
 ];
 
 // ── Renk ──

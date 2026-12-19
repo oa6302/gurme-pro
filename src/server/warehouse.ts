@@ -38,14 +38,14 @@ async function lock(t: Tx, id: string, w: Who, needActive = true) {
   return x;
 }
 export const defaultWarehouse = async (t: Tx, branchId: string) => (await t.one('select id from warehouses where branch_id=$1 and active and sells order by priority, created_at limit 1', [branchId]))?.id as string | undefined;
-async function product(t: Tx, id: string, variantId?: string | null) {
+export async function product(t: Tx, id: string, variantId?: string | null) {
   const p = isUuid(id) ? await t.one('select id, name, unit, unit_label, cost, extra_cost, track_stock from products where id=$1', [id]) : undefined;
   if (!p) throw new AppError('Ürün seçin.');
   const v = await t.q('select id, name from product_variants where product_id=$1 and active', [id]);
   if (v.length && !v.some((x) => x.id === variantId)) throw new AppError(`${p.name} için seçenek belirleyin.`);
   return { ...p, label: variantId ? `${p.name} (${v.find((x) => x.id === variantId)?.name})` : p.name, variantId: v.length ? variantId! : null } as any;
 }
-const nextNo = async (t: Tx, tenantId: string, table: string) => { await t.q('select pg_advisory_xact_lock(hashtext($1))', [table + tenantId]); return (await t.one(`select coalesce(max(no),0)+1 as n from ${table}`))!.n as number; };
+export const nextNo = async (t: Tx, tenantId: string, table: string) => { await t.q('select pg_advisory_xact_lock(hashtext($1))', [table + tenantId]); return (await t.one(`select coalesce(max(no),0)+1 as n from ${table}`))!.n as number; };
 
 // ───────── Defter ─────────
 interface Move { warehouseId: string; batchId: string; productId: string; variantId: string | null; delta: number; kind: string; reason?: string; unitCost?: number | null; refType?: string; refId?: string | null; day?: string; note?: string }
@@ -74,14 +74,15 @@ async function batchFor(t: Tx, tenantId: string, p: { id: string; variantId: str
 
 // ───────── Giriş ─────────
 export interface ReceiptLine { productId: string; variantId?: string | null; qty: number; unit?: string; unitCost?: number | null; lot?: string; producedOn?: string | null; expiresOn?: string | null; producer?: string; purchaseItemId?: string }
-export interface Receipt { warehouseId: string; supplierId?: string | null; docNo?: string; day?: string; note?: string; mediaId?: string | null; purchaseId?: string | null; updateCost?: boolean; lines: ReceiptLine[] }
+export interface Receipt { warehouseId: string; supplierId?: string | null; docNo?: string; day?: string; note?: string; mediaId?: string | null; purchaseId?: string | null; updateCost?: boolean; receiptId?: string; lines: ReceiptLine[] }
 /** unitCost, ürünün fiyatlandığı birim içindir (kg, adet ya da 100 g). */
 export async function receiveGoods(t: Tx, tenantId: string, w: Who, r: Receipt): Promise<string> {
   const wh = await lock(t, r.warehouseId, w);
   if (!r.lines.length) throw new AppError('En az bir ürün ekleyin.');
   if (r.supplierId && !(await t.one('select 1 from suppliers where id=$1', [r.supplierId]))) throw new AppError('Tedarikçi bulunamadı.');
   const day = r.day || today(); if (day > today()) throw new AppError('Giriş tarihi ileri bir gün olamaz.');
-  const rec = (await t.one(`insert into goods_receipts(tenant_id,no,warehouse_id,supplier_id,purchase_id,doc_no,day,media_id,note,actor,total) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) returning id, no`, [tenantId, await nextNo(t, tenantId, 'goods_receipts'), wh.id, r.supplierId ?? null, r.purchaseId ?? null, r.docNo ?? '', day, r.mediaId ?? null, r.note ?? '', w.name, await receiptTotal(t, r.lines)]))!;
+  // receiptId: sayımı daha önce kaydedilmiş, onay bekleyen mal kabulün stok girişi (aynı kayıt, yeni numara açılmaz).
+  const rec = r.receiptId ? (await t.one(`update goods_receipts set total=$2 where id=$1 returning id, no`, [r.receiptId, await receiptTotal(t, r.lines)]))! : (await t.one(`insert into goods_receipts(tenant_id,no,warehouse_id,supplier_id,purchase_id,doc_no,day,media_id,note,actor,total) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) returning id, no`, [tenantId, await nextNo(t, tenantId, 'goods_receipts'), wh.id, r.supplierId ?? null, r.purchaseId ?? null, r.docNo ?? '', day, r.mediaId ?? null, r.note ?? '', w.name, await receiptTotal(t, r.lines)]))!;
   for (const l of r.lines) {
     const p = await product(t, l.productId, l.variantId), packs = await t.q('select id, factor::float8 as factor from product_packs where product_id=$1', [p.id]);
     if (!(l.qty > 0)) throw new AppError(`${p.label}: miktarı yazın.`);
@@ -303,19 +304,23 @@ export async function savePurchase(t: Tx, tenantId: string, w: Who, i: { supplie
   for (const l of i.lines) { const p = await product(t, l.productId, l.variantId), q = toBase(l.qty, l.unit ?? '', p, await t.q('select id, factor::float8 as factor from product_packs where product_id=$1', [p.id])); if (!(q > 0)) throw new AppError(`${p.label}: miktarı yazın.`); await t.q('insert into purchase_order_items(tenant_id,purchase_id,product_id,variant_id,qty,unit_price) values ($1,$2,$3,$4,$5,$6)', [tenantId, po.id, p.id, p.variantId, q, l.unitPrice]); }
   return po.id as string;
 }
-export const PO_STATUS: Record<string, string> = { taslak: 'Taslak', onay_bekliyor: 'Onay bekliyor', siparis_verildi: 'Sipariş verildi', kismi: 'Kısmi teslim alındı', tamamlandi: 'Tamamlandı', iptal: 'İptal edildi' };
-export async function advancePurchase(t: Tx, w: Who, id: string, to: 'onay_bekliyor' | 'siparis_verildi' | 'iptal', canApprove: boolean) {
+export const PO_STATUS: Record<string, string> = { taslak: 'Taslak', onay_bekliyor: 'Onay bekliyor', onaylandi: 'Onaylandı', siparis_verildi: 'Tedarikçiye iletildi', hazirlaniyor: 'Hazırlanıyor', kismi: 'Kısmi teslim alındı', teslim_alindi: 'Tam teslim alındı', fatura_bekleniyor: 'Fatura bekleniyor', tamamlandi: 'Tamamlandı', iptal: 'İptal edildi' };
+export const PO_FLOW = ['taslak', 'onay_bekliyor', 'onaylandi', 'siparis_verildi', 'hazirlaniyor', 'kismi', 'teslim_alindi', 'fatura_bekleniyor', 'tamamlandi'];
+export async function advancePurchase(t: Tx, w: Who, id: string, to: 'onay_bekliyor' | 'onaylandi' | 'siparis_verildi' | 'hazirlaniyor' | 'taslak' | 'iptal', canApprove: boolean, note = '') {
   const p = isUuid(id) ? await t.one('select * from purchase_orders where id=$1 for update', [id]) : undefined;
-  const ok: Record<string, string[]> = { taslak: ['onay_bekliyor', 'iptal'], onay_bekliyor: ['siparis_verildi', 'iptal'], siparis_verildi: ['iptal'], kismi: ['iptal'] };
+  const ok: Record<string, string[]> = { taslak: ['onay_bekliyor', 'onaylandi', 'iptal'], onay_bekliyor: ['onaylandi', 'siparis_verildi', 'taslak', 'iptal'], onaylandi: ['siparis_verildi', 'iptal'], siparis_verildi: ['hazirlaniyor', 'iptal'], hazirlaniyor: ['iptal'], kismi: ['iptal'] };
   if (!p || !ok[p.status]?.includes(to)) throw new AppError('Bu satın almanın durumu değiştirilemez.');
-  if (to === 'siparis_verildi' && !canApprove) throw new AppError('Satın alma onayı için yetkiniz yok.');
-  await t.q(`update purchase_orders set status=$2, approved_by=case when $2='siparis_verildi' then $3 else approved_by end, closed_at=case when $2='iptal' then now() end where id=$1`, [id, to, w.name]);
+  // Onay verilmemiş satın alma tedarikçiye iletilemez; onay yetkisi olmayan kişi onaylayamaz.
+  if ((to === 'onaylandi' || (to === 'siparis_verildi' && p.status === 'onay_bekliyor')) && !canApprove) throw new AppError('Satın alma onayı için yetkiniz yok.');
+  if (to === 'siparis_verildi' && p.status === 'taslak') throw new AppError('Önce satın almayı onaylayın.');
+  if (to === 'iptal' && p.status !== 'taslak' && note.trim().length < 3) throw new AppError('İptal nedenini yazın.');
+  await t.q(`update purchase_orders set status=$2, approved_by=case when $2 in ('onaylandi','siparis_verildi') and approved_by='' then $3 else approved_by end, sent_at=case when $2='siparis_verildi' then now() else sent_at end, cancel_note=case when $2='iptal' then $4 else cancel_note end, closed_at=case when $2='iptal' then now() end where id=$1`, [id, to, w.name, note.trim().slice(0, 300)]);
   if (to === 'iptal') await t.q(`update stock_alerts set resolved_at=now() where kind='satinalma_gecikti' and ref_id=$1 and resolved_at is null`, [id]);
 }
 /** Teslim alma gerçek depo girişidir; sipariş edilip henüz gelmeyen ürün stokta görünmez. */
 export async function receivePurchase(t: Tx, tenantId: string, w: Who, id: string, r: { docNo?: string; note?: string; mediaId?: string | null; lines: { itemId: string; qty: number; lot?: string; expiresOn?: string | null; producedOn?: string | null; unitCost?: number | null }[] }) {
   const p = isUuid(id) ? await t.one('select * from purchase_orders where id=$1 for update', [id]) : undefined;
-  if (!p || !['siparis_verildi', 'kismi'].includes(p.status)) throw new AppError('Teslim alınacak satın alma bulunamadı.');
+  if (!p || !['siparis_verildi', 'hazirlaniyor', 'kismi'].includes(p.status)) throw new AppError('Teslim alınacak satın alma bulunamadı.');
   const items = new Map((await t.q('select *, qty::float8 as qty, received::float8 as received from purchase_order_items where purchase_id=$1 for update', [id])).map((x) => [x.id, x]));
   const lines: ReceiptLine[] = [];
   for (const l of r.lines.filter((x) => x.qty > 0)) {
@@ -326,9 +331,54 @@ export async function receivePurchase(t: Tx, tenantId: string, w: Who, id: strin
   }
   if (!lines.length) throw new AppError('Teslim alınan miktarları yazın.');
   await receiveGoods(t, tenantId, w, { warehouseId: p.warehouse_id, supplierId: p.supplier_id, purchaseId: id, docNo: r.docNo, note: r.note, mediaId: r.mediaId, lines });
+  await purchaseProgress(t, id);
+}
+/** Teslim sonrası durum: eksik varsa kısmi; tamamsa onaylı faturası olan satın alma tamamlanır, yoksa fatura beklenir. */
+export async function purchaseProgress(t: Tx, id: string) {
   const left = (await t.one('select count(*)::int as n from purchase_order_items where purchase_id=$1 and received<qty', [id]))!.n;
-  await t.q(`update purchase_orders set status=$2, closed_at=$3 where id=$1`, [id, left ? 'kismi' : 'tamamlandi', left ? null : new Date()]);
+  const inv = await t.one(`select bool_and(match_status<>'fark_var' or diff_ok_by is not null) as ok from purchase_invoices where purchase_id=$1 and status='onaylandi' and kind<>'iade' having count(*)>0`, [id]);
+  const st = left ? 'kismi' : !inv ? 'fatura_bekleniyor' : inv.ok ? 'tamamlandi' : 'teslim_alindi';
+  await t.q(`update purchase_orders set status=$2, closed_at=$3 where id=$1 and status<>'iptal'`, [id, st, st === 'tamamlandi' ? new Date() : null]);
   if (!left) await t.q(`update stock_alerts set resolved_at=now() where kind='satinalma_gecikti' and ref_id=$1 and resolved_at is null`, [id]);
+  return st;
+}
+export interface CountLine { itemId?: string; productId?: string; variantId?: string | null; received: number; damaged?: number; unitCost?: number | null; lot?: string; producedOn?: string | null; expiresOn?: string | null; note?: string }
+/** Mal kabul sayımı: gelen, hasarlı, eksik ve fazla miktar kaydedilir. Stok henüz değişmez; yetkili onaylayınca girer. */
+export async function countPurchase(t: Tx, tenantId: string, w: Who, id: string, r: { docNo?: string; note?: string; mediaId?: string | null; day?: string; lines: CountLine[] }) {
+  const p = isUuid(id) ? await t.one('select * from purchase_orders where id=$1 for update', [id]) : undefined;
+  if (!p || !['siparis_verildi', 'hazirlaniyor', 'kismi'].includes(p.status)) throw new AppError('Teslim alınacak satın alma bulunamadı. Satın alma onaylanıp tedarikçiye iletilmiş olmalı.');
+  await lock(t, p.warehouse_id, w); const day = r.day || today(); if (day > today()) throw new AppError('Teslim tarihi ileri bir gün olamaz.');
+  const items = await t.q(`select i.*, i.qty::float8 as qty, i.received::float8 as received, coalesce((select sum(g.received) from goods_receipt_items g join goods_receipts x on x.id=g.receipt_id where g.purchase_item_id=i.id and x.status='bekliyor'),0)::float8 as pending, p.name, p.unit, p.unit_label from purchase_order_items i join products p on p.id=i.product_id where i.purchase_id=$1 order by p.name`, [id]);
+  const lines = r.lines.filter((l) => l.received > 0 || (l.damaged ?? 0) > 0), issues: string[] = [];
+  if (!lines.length) throw new AppError('Gelen miktarları yazın.');
+  const rec = (await t.one(`insert into goods_receipts(tenant_id,no,warehouse_id,supplier_id,purchase_id,doc_no,day,media_id,note,actor,status) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'bekliyor') returning id, no`, [tenantId, await nextNo(t, tenantId, 'goods_receipts'), p.warehouse_id, p.supplier_id, id, r.docNo ?? '', day, r.mediaId ?? null, r.note ?? '', w.name]))!;
+  for (const l of lines) {
+    if (l.received < 0 || (l.damaged ?? 0) < 0) throw new AppError('Miktar eksi olamaz.');
+    if (l.expiresOn && l.expiresOn < today() && l.received > 0) throw new AppError('Son kullanma tarihi geçmiş ürün depoya alınamaz; hasarlı olarak yazın.');
+    const i = l.itemId ? items.find((x) => x.id === l.itemId) : null; if (l.itemId && !i) throw new AppError('Ürün satırı bulunamadı.');
+    const pr = i ? { id: i.product_id, variantId: i.variant_id, label: i.name, unit: i.unit } : await product(t, l.productId ?? '', l.variantId);
+    const open = i ? Math.max(0, i.qty - i.received - i.pending) : 0, got = l.received + (l.damaged ?? 0);
+    if (!i) issues.push(`${pr.label}: siparişte yok, ${fmtQty(l.received, pr.unit)} geldi`);
+    else { if (got < open - 1e-9) issues.push(`${pr.label}: ${fmtQty(r3(open - got), pr.unit, i.unit_label)} eksik`); if (got > open + 1e-9) issues.push(`${pr.label}: ${fmtQty(r3(got - open), pr.unit, i.unit_label)} fazla`); }
+    if ((l.damaged ?? 0) > 0) issues.push(`${pr.label}: ${fmtQty(l.damaged!, pr.unit, i?.unit_label ?? '')} hasarlı`);
+    await t.q(`insert into goods_receipt_items(tenant_id,receipt_id,purchase_item_id,product_id,variant_id,ordered,received,damaged,unit_cost,lot,produced_on,expires_on,note) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+      [tenantId, rec.id, i?.id ?? null, pr.id, pr.variantId ?? null, i ? r3(open) : null, l.received, l.damaged ?? 0, l.unitCost ?? (i?.unit_price || null), (l.lot ?? '').slice(0, 60), l.producedOn || null, l.expiresOn || null, (l.note ?? '').slice(0, 200)]);
+  }
+  for (const i of items.filter((x) => !lines.some((l) => l.itemId === x.id) && x.qty - x.received - x.pending > 1e-9)) issues.push(`${i.name}: gelmedi`);
+  await t.q('update goods_receipts set issues=$2 where id=$1', [rec.id, issues.join('; ')]);
+  return { id: rec.id as string, no: rec.no as number, issues };
+}
+/** Onay, sayılan sağlam miktarı depoya işler. Kayıt kilitlenip durumu değiştiği için ikinci onay stok girişi yapmaz. */
+export async function approveReceipt(t: Tx, tenantId: string, w: Who, id: string, ok: boolean, note = '') {
+  const r = isUuid(id) ? await t.one(`select * from goods_receipts where id=$1 for update`, [id]) : undefined;
+  if (!r || r.status !== 'bekliyor') throw new AppError('Onay bekleyen mal kabul bulunamadı. Daha önce işlenmiş olabilir.');
+  if (!ok) { if (note.trim().length < 3) throw new AppError('Reddetme nedenini yazın.'); await t.q(`update goods_receipts set status='reddedildi', approved_by=$2, approved_at=now(), note=trim(note || ' Ret: ' || $3) where id=$1`, [id, w.name, note.trim().slice(0, 200)]); return null; }
+  const ls = await t.q(`select *, received::float8 as received from goods_receipt_items where receipt_id=$1`, [id]);
+  const lines: ReceiptLine[] = ls.filter((l) => l.received > 0).map((l) => ({ productId: l.product_id, variantId: l.variant_id, qty: l.received, unitCost: l.unit_cost, lot: l.lot, producedOn: l.produced_on, expiresOn: l.expires_on }));
+  if (lines.length) await receiveGoods(t, tenantId, w, { warehouseId: r.warehouse_id, supplierId: r.supplier_id, purchaseId: r.purchase_id, receiptId: id, lines });
+  for (const l of ls.filter((x) => x.purchase_item_id && x.received > 0)) await t.q('update purchase_order_items set received=received+$2::numeric where id=$1', [l.purchase_item_id, l.received]);
+  await t.q(`update goods_receipts set status='onaylandi', approved_by=$2, approved_at=now() where id=$1`, [id, w.name]);
+  return r.purchase_id ? purchaseProgress(t, r.purchase_id) : null;
 }
 
 // ───────── Uyarılar ─────────

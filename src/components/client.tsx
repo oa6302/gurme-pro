@@ -33,7 +33,7 @@ export function ActionForm({ action, children, className, submit, confirm, reset
       if (!r) return;
       if (r.sudo) { setAsk(() => go); return; }
       if (!r.ok) { if (inline) toast(r.message ?? 'İşlem yapılamadı.', true); else { setErr(r.message ?? 'İşlem yapılamadı.'); setTimeout(() => errRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 30); } return; }
-      if (r.message) toast(r.message); if (reset) form.reset(); onDone?.(r);
+      if (r.message) toast(r.message); if (reset) form.reset(); onDone?.(r); if (!r.redirect) form.closest('dialog')?.close();
       if (r.redirect) { if (r.redirect.startsWith('!')) window.location.href = r.redirect.slice(1); else router.push(r.redirect); } router.refresh();
     });
     go();

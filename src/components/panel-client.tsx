@@ -43,7 +43,7 @@ export function Lines({ items, price, batch, start, preset }: { items: PickItem[
     <button type="button" className="btn btn-2 btn-sm mt-3" onClick={() => set([...rows, blank()])}><Plus size={18} aria-hidden />Ürün ekle</button></div>;
 }
 const fold = (s: string) => s.toLocaleLowerCase('tr').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ı/g, 'i');
-function ProductPick({ items, value, onChange }: { items: PickItem[]; value: string; onChange: (id: string) => void }) {
+export function ProductPick({ items, value, onChange }: { items: PickItem[]; value: string; onChange: (id: string) => void }) {
   const [q, set] = useState(''), [open, setOpen] = useState(false), p = items.find((x) => x.id === value), hits = items.filter((x) => fold(x.name).includes(fold(q)) || (q && x.barcode === q)).slice(0, 30);
   return <div className="relative flex-1"><input className="in" aria-label="Ürün" placeholder="Ürün adı veya barkod yazın" value={open ? q : p?.name ?? ''} onFocus={() => { set(''); setOpen(true); }} onBlur={() => setTimeout(() => setOpen(false), 150)} onChange={(e) => set(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (hits[0]) { onChange(hits[0].id); setOpen(false); e.currentTarget.blur(); } } }} required={!value} />{open && <ul className="absolute z-20 inset-x-0 top-full mt-1 bg-white border-2 rounded-md shadow-lg max-h-64 overflow-y-auto">{hits.length ? hits.map((x) => <li key={x.id}><button type="button" className="w-full text-left px-3 py-2.5 hover:bg-ground" onPointerDown={(e) => { e.preventDefault(); onChange(x.id); setOpen(false); }}>{x.name}</button></li>) : <li className="px-3 py-2.5 text-mute">Eşleşen ürün yok</li>}</ul>}</div>;
 }

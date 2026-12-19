@@ -93,7 +93,7 @@ describe('Fire, sayım, satın alma', () => {
     expect((await stock(S, p)).on_hand).toBe(0); const line = (await T((t) => t.one('select id from purchase_order_items where purchase_id=$1', [id])))!.id, st = async () => (await T((t) => t.one('select status from purchase_orders where id=$1', [id])))!.status;
     await T((t) => scanAlerts(t, S.id, new Date(Date.now() + 2 * 864e5))); expect(await T((t) => t.q(`select 1 from stock_alerts where kind='satinalma_gecikti' and ref_id=$1 and resolved_at is null`, [id]))).toHaveLength(1);
     await T((t) => receivePurchase(t, S.id, me, id, { lines: [{ itemId: line, qty: 15 }] })); expect(await st()).toBe('kismi'); expect((await stock(S, p)).on_hand).toBe(15);
-    await expect(T((t) => receivePurchase(t, S.id, me, id, { lines: [{ itemId: line, qty: 26 }] }))).rejects.toThrow(/en fazla 25/); await T((t) => receivePurchase(t, S.id, me, id, { lines: [{ itemId: line, qty: 25 }] })); expect(await st()).toBe('tamamlandi');
+    await expect(T((t) => receivePurchase(t, S.id, me, id, { lines: [{ itemId: line, qty: 26 }] }))).rejects.toThrow(/en fazla 25/); await T((t) => receivePurchase(t, S.id, me, id, { lines: [{ itemId: line, qty: 25 }] })); expect(await st()).toBe('fatura_bekleniyor');
     expect((await T((t) => supplierItems(t, sup)))[0]).toMatchObject({ qty: 40, last_cost: 25000, n: 2 }); expect((await T((t) => supplierReport(t, today(), today()))).find((x) => x.id === sup)!.total).toBe(1000000);
   });
 });
