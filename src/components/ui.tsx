@@ -30,3 +30,5 @@ export function Prose({ text }: { text: string }) {
   return <div className="prose-tr">{text.split(/\n{2,}/).map((b, i) => { const l = b.split('\n'), h = l[0].startsWith('## ') ? l.shift()!.slice(3) : null, list = l.length > 0 && l.every((x) => x.startsWith('- '));
     return <div key={i}>{h && <h2>{h}</h2>}{l.length > 0 && (list ? <ul>{l.map((x, j) => <li key={j}>{x.slice(2)}</li>)}</ul> : <p>{l.map((x, j) => <span key={j}>{j > 0 && <br />}{x}</span>)}</p>)}</div>; })}</div>;
 }
+/** Teknik terimin kısa açıklaması: dokununca açılır, sayfayı taşırmaz. */
+export const Info = ({ text, label = 'Bu ne demek?' }: { text: ReactNode; label?: string }) => <details className="group inline-block align-middle"><summary className="list-none cursor-pointer inline-grid place-items-center w-6 h-6 rounded-full border-2 border-navy/40 text-navy text-[.8rem] font-bold leading-none hover:bg-info-bg [&::-webkit-details-marker]:hidden" aria-label={label} title={label}>i</summary><span role="note" className="block mt-1.5 rounded-md bg-info-bg text-ink px-3 py-2 text-[.93rem] font-normal leading-snug">{text}</span></details>;
