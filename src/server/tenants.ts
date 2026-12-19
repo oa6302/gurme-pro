@@ -103,20 +103,24 @@ export async function resolveStore(param: string): Promise<Store | null> {
 /** Kurulum adımları: panelin ilk ekranında ve yayınlama sayfasında gösterilir. need: yayın için zorunlu. */
 export async function onboarding(t: Tx) {
   const r = (await t.one(`select
-    (select count(*) from products where status='active' and kind<>'malzeme')::int as products, (select logo_id is not null from tenant_branding) as logo, s.phone<>'' and s.address<>'' as contact, jsonb_array_length(s.pay_methods) as pays,
-    coalesce(s.legal->>'unvan','')<>'' and coalesce(s.legal->>'vergi_no','')<>'' as legal, t.status, t.published_at is not null as live,
+    (select count(*) from products where status='active' and kind<>'malzeme' and price > 0)::int as products, (select count(*) from products where status='active' and kind<>'malzeme')::int as any_products, (select logo_id is not null from tenant_branding) as logo,
+    length(regexp_replace(s.phone,'\\D','','g')) >= 10 as phone_ok, length(btrim(s.address)) >= 10 as address_ok, s.phone<>'' as phone_set, s.address<>'' as address_set, jsonb_array_length(s.pay_methods) as pays,
+    length(btrim(coalesce(s.legal->>'unvan',''))) >= 3 as unvan_ok, coalesce(s.legal->>'vergi_no','') ~ '^[0-9]{10,11}$' as vergi_ok, coalesce(s.legal->>'vergi_no','')<>'' as vergi_set,
+    t.status, t.status_note, t.approved_at, t.published_at, t.published_at is not null as live,
     (exists (select 1 from delivery_zones where active) and exists (select 1 from branches where active and delivery)) or exists (select 1 from branches where active and (pickup or dine_in)) as reach from tenant_settings s join tenants t on t.id=s.tenant_id`))!;
-  return { live: r.live as boolean, status: r.status as string, steps: [
-    { key: 'logo', need: false, done: r.logo as boolean, text: 'Logonuzu yükleyin, renklerinizi seçin', href: '/panel/marka' },
-    { key: 'urun', need: true, done: r.products > 0, text: 'En az bir ürünü fiyatıyla satışa açın', href: '/panel/urunler' },
-    { key: 'odeme', need: true, done: r.pays > 0, text: 'Ödeme yöntemlerinizi seçin', href: '/panel/odeme' },
-    { key: 'teslimat', need: true, done: r.reach as boolean, text: 'Teslimat bölgesi girin veya gel-al seçeneğini açın', href: '/panel/teslimat' },
-    { key: 'iletisim', need: true, done: r.contact as boolean, text: 'Telefon ve adresinizi yazın', href: '/panel/ayarlar' },
-    { key: 'yasal', need: true, done: r.legal as boolean, text: 'Unvan ve vergi numaranızı girin; satış sözleşmesinde görünür', href: '/panel/ayarlar' }] };
+  const why = (ok: boolean, msg: string) => (ok ? '' : msg);
+  return { live: r.live as boolean, status: r.status as string, note: (r.status_note ?? '') as string, approvedAt: r.approved_at as Date | null, publishedAt: r.published_at as Date | null, steps: [
+    { key: 'logo', need: false, done: r.logo as boolean, text: 'Logonuzu yükleyin, renklerinizi seçin', href: '/panel/marka', cta: 'Marka ayarlarına git', why: '' },
+    { key: 'urun', need: true, done: r.products > 0, text: 'En az bir ürünü fiyatıyla satışa açın', href: '/panel/urunler', cta: 'Ürün ekle', why: why(r.products > 0, r.any_products > 0 ? 'Satışta ürününüz var ama hiçbirinin fiyatı girilmemiş.' : 'Satışa açık ürününüz yok.') },
+    { key: 'odeme', need: true, done: r.pays > 0, text: 'Ödeme yöntemlerinizi seçin', href: '/panel/odeme', cta: 'Ödeme yöntemini ayarla', why: why(r.pays > 0, 'Müşterilerin ödeme yapabileceği bir yöntem seçilmemiş.') },
+    { key: 'teslimat', need: true, done: r.reach as boolean, text: 'Teslimat bölgesi girin veya gel-al seçeneğini açın', href: '/panel/teslimat', cta: 'Teslimat ayarlarını yap', why: why(r.reach, 'Ne teslimat bölgesi ne de gel-al seçeneği açık.') },
+    { key: 'iletisim', need: true, done: r.phone_ok && r.address_ok, text: 'Telefon ve adresinizi yazın', href: '/panel/ayarlar', cta: 'İşletme bilgilerini tamamla', why: why(r.phone_ok && r.address_ok, !r.phone_set ? 'Telefon numarası girilmemiş.' : !r.phone_ok ? 'Telefon numarası eksik görünüyor (en az 10 rakam).' : !r.address_set ? 'Adres girilmemiş.' : 'Adres çok kısa; mahalle, cadde ve numara yazın.') },
+    { key: 'yasal', need: true, done: r.unvan_ok && r.vergi_ok, text: 'Unvan ve vergi numaranızı girin; satış sözleşmesinde görünür', href: '/panel/ayarlar', cta: 'Yasal bilgileri tamamla', why: why(r.unvan_ok && r.vergi_ok, !r.unvan_ok ? 'Ticari unvan girilmemiş.' : !r.vergi_set ? 'Vergi numarası girilmemiş.' : 'Vergi numarası 10 haneli (şahıs işletmesinde 11 haneli TC kimlik no) olmalı.') }] };
 }
 export async function publishStore(t: Tx, tenantId: string, on: boolean) {
   if (on) { const o = await onboarding(t), miss = o.steps.filter((x) => x.need && !x.done); if (o.status === 'pending') throw new AppError('Başvurunuz onaylandıktan sonra yayınlayabilirsiniz.'); if (o.status !== 'active') throw new AppError('Mağazanız platform yönetimi tarafından durdurulmuş.'); if (miss.length) throw new AppError(`Yayınlamak için önce tamamlayın: ${miss.map((x) => x.text.toLocaleLowerCase('tr')).join('; ')}.`); }
-  await t.q('update tenants set published_at=$2 where id=$1', [tenantId, on ? new Date() : null]);
+  // Tekrarlanan yayın isteği ilk yayın zamanını değiştirmez; kaldırma da yalnızca yayındaysa iz bırakır.
+  await t.q(on ? 'update tenants set published_at=coalesce(published_at, now()) where id=$1' : 'update tenants set published_at=null where id=$1', [tenantId]);
 }
 
 /** Platform yöneticisi işletmenin adını, adresini ve iletişim bilgisini değiştirir. Eski adres boşa çıkar. */
