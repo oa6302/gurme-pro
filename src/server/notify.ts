@@ -35,6 +35,20 @@ export const BIZ: Record<string, { name: string; perm: string; pref?: string; ge
   destek: { name: 'Destek yanıtı', perm: 'destek', genel: true, email: true, priority: 2 },
   guvenlik: { name: 'Hesap güvenliği', perm: '', genel: true, email: true, priority: 1 },
 };
+/** Bildirim kategorileri: merkezde süzgeç, kişisel tercihte satır. Zorunlu kategoriler kapatılamaz. */
+export const CATS: { key: string; name: string; types: string[]; zorunlu?: boolean }[] = [
+  { key: 'siparis', name: 'Siparişler', types: ['yeni_siparis', 'siparis_iptal', 'siparis_degisti', 'siparis_teslim', 'tekrar', 'hatirlatma', 'kurye'] },
+  { key: 'odeme', name: 'Ödemeler', types: ['odeme'], zorunlu: true },
+  { key: 'stok', name: 'Stok ve depo', types: ['stok', 'depo', 'urun'] },
+  { key: 'tedarik', name: 'Tedarik ve tedarikçi ödemeleri', types: ['satinalma', 'tedarik', 'tedarik_onay', 'tedarik_odeme'] },
+  { key: 'musteri', name: 'Müşteri yorumları, talepler ve mesajlar', types: ['yorum', 'talep', 'mesaj'] },
+  { key: 'kampanya', name: 'Kampanya ve sosyal medya', types: ['kampanya', 'sosyal'] },
+  { key: 'rapor', name: 'Günlük ve haftalık raporlar', types: ['gunluk_rapor', 'haftalik_rapor'] },
+  { key: 'sistem', name: 'Mağaza, abonelik, destek ve hesap güvenliği', types: ['abonelik', 'destek', 'guvenlik'], zorunlu: true },
+];
+export const catOf = (type: string) => CATS.find((c) => c.types.includes(type)) ?? CATS[CATS.length - 1];
+/** Kişinin kapattığı kanal mı? Zorunlu kategoride hiçbir kanal kapatılamaz; panel bildirimi her zaman oluşur. */
+export const mutedFor = (notify: any, type: string, ch: 'email' | 'push') => { const c = catOf(type); return !c.zorunlu && Array.isArray(notify?.kapat?.[c.key]) && notify.kapat[c.key].includes(ch); };
 export const BIZ_PREFS = [
   ['yeni_siparis', 'Yeni sipariş, ödeme ve teslim bildirimleri'], ['iptal', 'İptal ve teslimat değişiklikleri'], ['stok', 'Stok uyarıları ve ürün önerileri'], ['hatirlatma', 'Teslimat hatırlatmaları'], ['odeme', 'Tedarikçi ödeme hatırlatmaları'],
   ['yorum', 'Müşteri yorumu, talep ve mesajları'], ['gunluk_rapor', 'Günlük özet'], ['haftalik_rapor', 'Haftalık rapor'], ['personel', 'Personele de gönder (kapalıysa yalnızca işletme sahibi alır)'], ['eposta', 'E-posta bildirimleri'], ['push', 'Tarayıcı ve telefon bildirimleri'],
@@ -116,7 +130,7 @@ export async function emitBusiness(t: Tx, tenantId: string, e: BizEvent): Promis
     if (e.userId ? u.id !== e.userId : u.role_key !== 'sahip' && !p.personel) continue;
     if (u.branch_id && (k.genel || (e.branchId && u.branch_id !== e.branchId))) continue;
     const id = await write(t, { tenantId, audience: 'isletme', userId: u.id, orderId: e.orderId, type: e.type, key: e.key, priority: k.priority, title: e.title, body: e.body, link: e.link },
-      { email: k.email && p.eposta && u.notify?.eposta !== false ? { to: u.email, body: e.safe ?? e.body } : null, push: p.push && u.notify?.push !== false ? { body: e.safe ?? e.body } : null });
+      { email: k.email && p.eposta && u.notify?.eposta !== false && !mutedFor(u.notify, e.type, 'email') ? { to: u.email, body: e.safe ?? e.body } : null, push: p.push && u.notify?.push !== false && !mutedFor(u.notify, e.type, 'push') ? { body: e.safe ?? e.body } : null });
     if (id) n++;
   }
   return n;
