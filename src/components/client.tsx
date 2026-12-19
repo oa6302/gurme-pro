@@ -22,7 +22,7 @@ export function Toaster({ children }: { children: ReactNode }) {
 }
 
 /** Sunucu işlemini çağıran form. Hata hâlinde girilenler silinmez; mesaj formun içinde görünür. */
-export function ActionForm({ action, children, className, submit, confirm, reset, onDone, hidden, submitClass = 'btn', inline }: { action: Action; children?: ReactNode; className?: string; submit?: ReactNode; confirm?: string; reset?: boolean; onDone?: (r: Result) => void; hidden?: Record<string, string | number | null | undefined>; submitClass?: string; inline?: boolean }) {
+export function ActionForm({ action, children, className, submit, confirm, reset, onDone, hidden, submitClass = 'btn', inline, keepOpen }: { action: Action; children?: ReactNode; className?: string; submit?: ReactNode; confirm?: string; reset?: boolean; onDone?: (r: Result) => void; hidden?: Record<string, string | number | null | undefined>; submitClass?: string; inline?: boolean; /** Başarıdan sonra içinde bulunduğu pencereyi kapatma (sonuç pencerede gösterilecekse). */ keepOpen?: boolean }) {
   const [pending, start] = useTransition(), [err, setErr] = useState(''), router = useRouter(), toast = useToast(), errRef = useRef<HTMLParagraphElement>(null), [ask, setAsk] = useState<(() => void) | null>(null);
   return <form className={className} onSubmit={(e) => {
     e.preventDefault(); if (pending || (confirm && !window.confirm(confirm))) return;
@@ -33,7 +33,7 @@ export function ActionForm({ action, children, className, submit, confirm, reset
       if (!r) return;
       if (r.sudo) { setAsk(() => go); return; }
       if (!r.ok) { if (inline) toast(r.message ?? 'İşlem yapılamadı.', true); else { setErr(r.message ?? 'İşlem yapılamadı.'); setTimeout(() => errRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 30); } return; }
-      if (r.message) toast(r.message); if (reset) form.reset(); onDone?.(r); if (!r.redirect) form.closest('dialog')?.close();
+      if (r.message) toast(r.message); if (reset) form.reset(); onDone?.(r); if (!r.redirect && !keepOpen) form.closest('dialog')?.close();
       if (r.redirect) { if (r.redirect.startsWith('!')) window.location.href = r.redirect.slice(1); else router.push(r.redirect); } router.refresh();
     });
     go();

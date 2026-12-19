@@ -1,6 +1,5 @@
 'use server';
 import { revalidatePath } from 'next/cache';
-import { after } from 'next/server';
 import { AppError, isUuid, withPlatform } from '@/server/db';
 import { f, panelAct, run, staffSession, type Ctx } from '@/server/web';
 import { log, needFeature, needLimit } from '@/server/tenants';
@@ -11,8 +10,8 @@ import { setStatus, staffReschedule, weighItem } from '@/server/orders';
 import * as W from '@/server/warehouse';
 import * as K from '@/server/campaigns';
 import type { Kind } from '@/lib/campaign-engine';
-import { BIZ_PREFS, checkTemplate, startReset } from '@/server/notify';
-import { hashPassword, newToken } from '@/server/crypto';
+import { BIZ_PREFS, checkTemplate } from '@/server/notify';
+import { newToken } from '@/server/crypto';
 import { isHex, parseMoney, parseQty, today, type Unit, WEEKDAYS } from '@/lib/domain';
 
 const done = (message = 'Kaydedildi.', redirect?: string) => { revalidatePath('/magaza', 'layout'); return { message, redirect }; };
@@ -151,15 +150,6 @@ export const branchSave = panelAct('sube', (c, fd) => c.tx(async (t) => {
   else { await t.q('select pg_advisory_xact_lock(hashtext($1))', ['sube:' + c.tenantId]); needLimit(c.ent, 'sube', (await t.one('select count(*)::int as n from branches where active'))!.n, 'şube'); const b = (await t.one('insert into branches(name,address,phone,hours,delivery,pickup,daily_capacity,tenant_id) values ($1,$2,$3,$4,$5,$6,$7,$8) returning id', [...v, c.tenantId]))!.id; const n = (await t.one('select count(*)::int as n from warehouses'))!.n; await t.q(`insert into warehouses(tenant_id,branch_id,name,code,kind,priority) values ($1,$2,$3,$4,'sube',1)`, [c.tenantId, b, `${v[0]} stoğu`, `SB${n + 1}`]); await t.q(`insert into delivery_slots(tenant_id,branch_id,weekday,start_time,end_time,capacity) select $1,$2,d,'10:00','18:00',10 from generate_series(1,6) d`, [c.tenantId, b]); }
   await L(c, t, 'sube.kaydedildi', { ad: v[0] }); return done('Şube kaydedildi.');
 }));
-export const staffSave = panelAct('personel', async (c, fd) => {
-  const id = f.id(fd, 'id'), role = f.s(fd, 'role'), br = f.id(fd, 'branch'); if (role === 'sube_yoneticisi' && !br) throw new AppError('Şube yöneticisi için şube seçin.');
-  if (role === 'sahip' && c.role !== 'sahip') throw new AppError('İşletme sahibi yetkisini yalnızca işletme sahibi verebilir.');
-  if (id) { await c.tx(async (t) => { const m = await t.one('select * from tenant_memberships where id=$1 for update', [id]); if (!m) throw new AppError('Personel bulunamadı.'); if (m.user_id === c.user.id) throw new AppError('Kendi yetkinizi değiştiremezsiniz.'); if (m.role_key === 'sahip' && c.role !== 'sahip') throw new AppError('İşletme sahibinin yetkisi değiştirilemez.'); const all = fd.getAll('perm').map(String), base = (await t.q('select permission_key as k from role_permissions where role_key=$1', [role])).map((x) => x.k as string); if (all.includes('abonelik') && c.role !== 'sahip') throw new AppError('Abonelik yetkisini yalnızca işletme sahibi verebilir.'); const ov = f.b(fd, 'custom') ? { add: all.filter((x) => !base.includes(x)), remove: base.filter((x) => !all.includes(x)) } : {}; await t.q('update tenant_memberships set role_key=$2,branch_id=$3,active=$4,perm_overrides=$5 where id=$1', [id, role, br, f.b(fd, 'active'), JSON.stringify(ov)]); await L(c, t, 'personel.guncellendi', { rol: role, aktif: f.b(fd, 'active') }); }); return done('Personel kaydedildi.'); }
-  const email = f.s(fd, 'email', 150).toLowerCase(), name = f.s(fd, 'name', 100); if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || name.length < 2) throw new AppError('Ad ve geçerli bir e-posta yazın.');
-  const tmp = newToken(), hash = await hashPassword(tmp);
-  const u = await withPlatform(async (t) => { await t.q('select pg_advisory_xact_lock(hashtext($1))', ['personel:' + c.tenantId]); needLimit(c.ent, 'kullanici', (await t.one('select count(*)::int as n from tenant_memberships where tenant_id=$1 and active', [c.tenantId]))!.n, 'kullanıcı'); let x = await t.one('select id from users where email=$1', [email]); const fresh = !x; x ??= await t.one('insert into users(email,name,password_hash) values ($1,$2,$3) returning id', [email, name, hash]); if (await t.one('select 1 from tenant_memberships where tenant_id=$1 and user_id=$2', [c.tenantId, x!.id])) throw new AppError('Bu kişi zaten ekli.'); if (br && !(await t.one('select 1 from branches where id=$1 and tenant_id=$2', [br, c.tenantId]))) throw new AppError('Şube bulunamadı.'); await t.q('insert into tenant_memberships(tenant_id,user_id,role_key,branch_id) values ($1,$2,$3,$4)', [c.tenantId, x!.id, role, br]); await L(c, t, 'personel.eklendi', { eposta: email, rol: role }); return { id: x!.id as string, fresh }; });
-  if (!u.fresh) return done('Personel eklendi. Kendi şifresiyle giriş yapabilir.'); const r = await startReset({ tenantId: null, subject: 'user', id: u.id, email }); after(r.send); return { ...done('Personel eklendi.'), data: { link: r.link } };
-}, { sudo: true });
 
 // ───────── Bildirim, uygulama, destek, hesap ─────────
 export const notifySave = panelAct('ayar', (c, fd) => c.tx(async (t) => { const hh = (k: string, d: string) => (/^\d\d:\d\d$/.test(f.s(fd, k)) ? f.s(fd, k) : d); await t.q('update tenant_settings set notify=$1, expiry_days=$2', [JSON.stringify({ ...Object.fromEntries(BIZ_PREFS.map(([k]) => [k, f.b(fd, k)])), onceki_gun_saat: hh('onceki', '18:00'), once_saat: f.int(fd, 'once', 'Teslimattan önce hatırlatma', 0, 24), ozet_saat: hh('ozet', '21:00'), saklama_gun: f.int(fd, 'saklama', 'Saklama süresi', 30, 730) }), JSON.stringify([...new Set(f.s(fd, 'skt').split(/[ ,;]+/).map(Number).filter((n) => Number.isInteger(n) && n > 0 && n <= 365))].slice(0, 6))]); return done('Bildirim ayarları kaydedildi.'); }));

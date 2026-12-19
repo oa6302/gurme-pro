@@ -56,7 +56,8 @@ export async function openStaffSession(userId: string, mfaOk: boolean) {
   const token = newToken();
   const device = deviceLabel((await headers()).get('user-agent')).slice(0, 80);
   await withPlatform(async (t) => {
-    const m = await t.one('select tenant_id from tenant_memberships where user_id=$1 and active order by created_at limit 1', [userId]);
+    const m = await t.one('select m.tenant_id, u.name from tenant_memberships m join users u on u.id=m.user_id where m.user_id=$1 and m.active order by m.created_at limit 1', [userId]);
+    if (m?.tenant_id) await t.q(`insert into activity_logs(tenant_id,user_id,actor,action,detail) values ($1,$2,$3,'giris',$4)`, [m.tenant_id, userId, m.name, JSON.stringify({ cihaz: device })]);
     await t.q(`insert into sessions(token_hash,user_id,tenant_id,mfa_ok,expires_at,device) values ($1,$2,$3,$4, now()+interval '14 days',$5)`, [sha(token), userId, m?.tenant_id ?? null, mfaOk, device]); await t.q('update users set last_login_at=now() where id=$1', [userId]);
     // İlk kez görülen cihaz: hesap sahibine haber ver (hesabın ilk cihazı hariç).
     const known = await t.one<{ n: number }>('select count(*)::int n from user_known_devices where user_id=$1', [userId]);
