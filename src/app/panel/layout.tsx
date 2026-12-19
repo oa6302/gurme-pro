@@ -7,6 +7,7 @@ import { panel } from '@/server/web';
 import { withPlatform } from '@/server/db';
 import { Shell, type NavItem } from '@/components/panel-client';
 import { ActionForm } from '@/components/client';
+import { PendingNotice } from '@/components/pending-notice';
 import { fmtDate } from '@/lib/domain';
 import { logout } from '../giris/actions';
 import { switchTenant } from './actions';
@@ -29,9 +30,7 @@ export default async function Layout({ children }: { children: React.ReactNode }
   const { status } = c.sub;
   return <Shell groups={groups} quick={quick} dark={dark} search="/panel/ara" bell="/panel/bildirimler" feed="/api/ozet?k=isletme" brand={<div className="min-w-0"><p className="font-display font-extrabold text-[1.7rem] leading-none break-words">{c.tenant.name}</p><Link className="underline text-white/80 text-[.95rem]" href={`/magaza/${c.tenant.slug}`} target="_blank">{x.yayinda ? 'Mağazamı görüntüle' : 'Mağazamı önizle'}</Link></div>}
     foot={<div className="space-y-2"><Link href="/panel/hesap" className="block leading-tight hover:underline"><b>{c.user.name}</b><span className="block text-white/70 text-[.95rem]">{c.roleName}</span></Link>{others.map((o) => <ActionForm key={o.id} action={switchTenant} hidden={{ tenant: o.id }} submit={`${o.name} paneline geç`} submitClass="underline text-left text-[.95rem]" inline />)}{c.user.admin && <Link href="/yonetim" className="block underline text-[.95rem]">Platform yönetimi</Link>}<ActionForm action={logout} submit="Çıkış yap" submitClass="underline text-[.95rem]" inline /></div>}>
-    {c.tenant.status === 'pending' && <section className="rounded-md bg-warn-bg px-4 py-3 mb-5" aria-label="Başvuru durumu"><p className="font-bold text-lg">Mağazanız hazırlanıyor!</p><p className="mt-1">İşletme başvurunuz ekibimiz tarafından inceleniyor. Bu sırada ürünlerinizi ekleyebilir, fiyatlarınızı belirleyebilir ve mağazanızın görünümünü hazırlayabilirsiniz.</p>
-      <ol className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-[.95rem]"><li>✓ Başvuru alındı</li><li><b>● İnceleniyor</b></li><li className="text-mute">○ Onay: size bildirim gelir</li><li className="text-mute">○ Mağazanızı yayına alırsınız</li></ol>
-      <p className="mt-2 text-[.95rem]">Mağazanız şu anda müşterilere <b>kapalı</b>; yalnızca siz önizleyebilirsiniz. Onaylandığında panelde bildirim görürsünüz (e-posta gönderimi ayarlıysa e-posta da gelir); ardından Yayın bölümünden mağazanızı açarsınız. <Link className="link" href="/panel/yayin">Başvuru durumunu gör</Link></p></section>}
+    {c.tenant.status === 'pending' && <PendingNotice />}
     {c.tenant.status === 'stopped' && <p className="rounded-md bg-bad-bg text-red-2 px-4 py-3 mb-5">Mağazanız platform yönetimi tarafından durduruldu. {c.tenant.status_note} Bilgi için destek talebi açın.</p>}
     {status === 'past_due' && <p className="rounded-md bg-warn-bg px-4 py-3 mb-5">Abonelik süreniz {fmtDate(c.sub.current_end)} tarihinde doldu. Mağazanız ek süre boyunca çalışır. {k('abonelik') && <Link className="link" href="/panel/abonelik">Aboneliği gör</Link>}</p>}
     {status === 'suspended' && <p className="rounded-md bg-bad-bg text-red-2 px-4 py-3 mb-5">Aboneliğiniz durduruldu. Mağazanız yeni sipariş almıyor, panel salt okunur. Verileriniz duruyor; var olan siparişleri yönetebilir ve verilerinizi indirebilirsiniz.</p>}

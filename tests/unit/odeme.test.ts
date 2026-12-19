@@ -142,3 +142,22 @@ describe('Platform yöneticisinin mağaza yönetimi', () => {
     expect(await withPlatform((t) => t.q('select 1 from users where id=$1', [owner]))).toHaveLength(0); expect(await T(Z, (t) => t.q('select 1 from orders'))).toEqual(zc); expect(await withPlatform((t) => t.q('select 1 from users where id=$1', [Z.owner]))).toHaveLength(1);
   });
 });
+
+describe('Abonelik sayfası hesapları ve deneme hatırlatmaları', () => {
+  it('kullanım durumu: sınırsız, normal, yaklaşıyor (%80), doldu, aşıldı', async () => {
+    const { usageOf } = await import('@/server/subscription');
+    expect(usageOf(5, -1).state).toBe('sinirsiz'); expect(usageOf(5, 10)).toMatchObject({ state: 'normal', pct: 50, left: 5 }); expect(usageOf(8, 10).state).toBe('yakin');
+    expect(usageOf(10, 10)).toMatchObject({ state: 'dolu', left: 0 }); expect(usageOf(12, 10)).toMatchObject({ state: 'asim', pct: 100, left: 0 }); expect(usageOf(0, 0).state).toBe('dolu');
+  });
+  it('deneme süresi: 7, 3 ve 1 gün kala birer kez hatırlatılır; aynı eşik ikinci kez gelmez', async () => {
+    const S2 = await shop('Deneme hatırlatma'); const endAt = new Date(Date.now() + 10 * 864e5);
+    await withPlatform((t) => t.q(`update subscriptions set status='trialing', current_end=$2, notified_at=null where tenant_id=$1`, [S2.id, endAt]));
+    const titles = async () => (await withTenant(S2.id, (t) => t.q(`select distinct title from notifications where type='abonelik' order by title`))).map((r) => r.title as string);
+    await runSubscriptionCycle(new Date(endAt.getTime() - 9 * 864e5)); expect(await titles()).toEqual([]);
+    await runSubscriptionCycle(new Date(endAt.getTime() - 7 * 864e5)); await runSubscriptionCycle(new Date(endAt.getTime() - 6.5 * 864e5));
+    expect(await titles()).toEqual(['Deneme sürenizin bitmesine 7 gün kaldı']);
+    await runSubscriptionCycle(new Date(endAt.getTime() - 3 * 864e5)); await runSubscriptionCycle(new Date(endAt.getTime() - 0.5 * 864e5)); await runSubscriptionCycle(new Date(endAt.getTime() - 0.4 * 864e5));
+    expect(await titles()).toEqual(['Deneme sürenizin bitmesine 1 gün kaldı', 'Deneme sürenizin bitmesine 3 gün kaldı', 'Deneme sürenizin bitmesine 7 gün kaldı']);
+    expect((await withTenant(S2.id, (t) => t.one(`select count(*)::int n from notifications where type='abonelik' and title like '%1 gün%'`)))!.n).toBe(1);
+  });
+});
