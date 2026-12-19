@@ -49,7 +49,7 @@ export async function seedDemo() {
       const ent = await entitlements(t, c.tenantId);
       await t.q('update tenant_branding set slogan=$1,color_primary=$2,color_secondary=$3,color_heading=$4,color_button=$5', [s.slogan, ...s.colors]);
       await t.q(`insert into bank_accounts(tenant_id,bank,holder,iban) values (current_tenant(),'Örnek banka','Deneme hesabı, para göndermeyin','TR330006100519786457841326')`);
-      await t.q(`update tenant_settings set home_title=$1, home_intro=$2, address='Örnek Mahallesi, Çarşı Caddesi No: 1', whatsapp='905320000000', legal=$3, lead_hours=2, pay_methods='["kapida_nakit","kapida_kart","isletmede_nakit","isletmede_kart","havale"]'`, [s.title, s.intro, JSON.stringify({ unvan: `${s.name} (deneme)`, vergi_dairesi: 'Örnek', vergi_no: '0000000000' })]);
+      await t.q(`update tenant_settings set home_title=$1, home_intro=$2, address='Örnek Mahallesi, Çarşı Caddesi No: 1', whatsapp='905320000000', legal=$3, lead_hours=2, pay_methods='["kapida_nakit","kapida_kart","isletmede_nakit","isletmede_kart","havale"]'`, [s.title, s.intro, JSON.stringify({ unvan: `${s.name} (deneme)`, vergi_dairesi: 'Örnek', vergi_no: '0123456789' })]);
       await t.q(`update branches set address='Örnek Mahallesi, Çarşı Caddesi No: 1', hours='{"hafta":"08:30–20:00","cumartesi":"08:30–20:00","pazar":"Kapalı"}'`);
       await t.q(`update content_pages set body=$1 where slug='hakkimizda'`, [`Bu bir deneme mağazasıdır.\n\n## ${s.slogan}\n${s.intro}`]);
       await t.q(`insert into delivery_zones(tenant_id,branch_id,name,areas,fee,min_order,free_over) values ($1,$2,'Merkez mahalleler','Çarşı, Yenişehir, Bahçelievler',3500,20000,75000),($1,$2,'Çevre ilçe','Organize sanayi ve köyler',7500,50000,150000)`, [c.tenantId, c.branchId]);

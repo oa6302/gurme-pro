@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { Art } from './Art';
 import { statusName, STATUS } from '@/lib/domain';
 
-export const Field = ({ label, hint, children, className = '' }: { label: string; hint?: ReactNode; children: ReactNode; className?: string }) => <label className={`block ${className}`}><span className="lbl">{label}</span>{children}{hint && <span className="hint block">{hint}</span>}</label>;
+export const Field = ({ label, hint, children, className = '' }: { label: ReactNode; hint?: ReactNode; children: ReactNode; className?: string }) => <label className={`block ${className}`}><span className="lbl">{label}</span>{children}{hint && <span className="hint block">{hint}</span>}</label>;
 export const Input = (p: React.InputHTMLAttributes<HTMLInputElement>) => <input {...p} className={`in ${p.className ?? ''}`} />;
 export const Select = ({ options, ...p }: React.SelectHTMLAttributes<HTMLSelectElement> & { options: [string, string][] | readonly (readonly [string, string])[] }) => <select {...p} className={`in ${p.className ?? ''}`}>{options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>;
 export const Check = ({ label, hint, ...p }: React.InputHTMLAttributes<HTMLInputElement> & { label: ReactNode; hint?: string }) => <label className="flex gap-3 items-start py-1"><input type="checkbox" {...p} className="chk mt-0.5" /><span>{label}{hint && <span className="hint block !mt-0">{hint}</span>}</span></label>;

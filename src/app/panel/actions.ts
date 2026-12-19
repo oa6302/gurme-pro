@@ -125,17 +125,6 @@ export const brandSave = panelAct('marka', (c, fd) => c.tx(async (t) => {
   await t.q('update tenants set name=$1', [n]); await t.q('update tenant_branding set slogan=$1,color_primary=$2,color_secondary=$3,color_heading=$4,color_button=$5,logo_id=case when $9 then null else coalesce($6::uuid,logo_id) end,favicon_id=coalesce($7::uuid,favicon_id),cover_id=case when $10 then null else coalesce($8::uuid,cover_id) end,hide_platform_brand=$11', [f.s(fd, 'slogan', 100), ...col, logo, fav, cov, f.b(fd, 'logoSil') && !logo, f.b(fd, 'kapakSil') && !cov, f.b(fd, 'hide')]);
   await L(c, t, 'marka.guncellendi', { renk: col[0] }); return done('Mağaza görünümü güncellendi.');
 }));
-export const settingsSave = panelAct('ayar', (c, fd) => c.tx(async (t) => {
-  const soc: Record<string, string> = Object.fromEntries(['Instagram', 'Facebook', 'YouTube', 'X'].map((k) => [k, f.s(fd, 's_' + k, 200)]).filter(([, v]) => v)); for (const v of Object.values(soc)) if (!/^https:\/\//.test(v)) throw new AppError('Sosyal medya bağlantıları https:// ile başlamalı.');
-  await t.q('update tenant_settings set phone=$1,whatsapp=$2,email=$3,address=$4,social=$5,legal=$6,guest_checkout=$7', [f.s(fd, 'phone', 30), f.s(fd, 'whatsapp', 30), f.s(fd, 'email', 150), f.s(fd, 'address', 300), JSON.stringify(soc), JSON.stringify(Object.fromEntries(['unvan', 'vergi_dairesi', 'vergi_no', 'mersis', 'etbis'].map((k) => [k, f.s(fd, k, 200)]))), f.b(fd, 'guest')]); await L(c, t, 'ayar.guncellendi'); return done();
-}));
-export const domainAdd = panelAct('ayar', (c, fd) => c.tx(async (t) => { needFeature(c.ent, 'alan_adi', 'Özel alan adı'); const d = f.s(fd, 'domain', 120).toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, ''); if (!/^([a-z0-9-]+\.)+[a-z]{2,}$/.test(d)) throw new AppError('Alan adını www.ornek.com biçiminde yazın.'); await t.q('insert into tenant_domains(tenant_id,domain,verify_token) values ($1,$2,$3)', [c.tenantId, d, 'gurmepro-' + newToken().slice(0, 24)]); return done('Alan adı eklendi. Doğrulama kaydını girin.'); }));
-export const domainVerify = panelAct('ayar', async (c, fd) => {
-  const d = await c.tx((t) => t.one('select * from tenant_domains where id=$1', [f.id(fd, 'id')])); if (!d) throw new AppError('Alan adı bulunamadı.'); const { resolveTxt } = await import('node:dns/promises');
-  const txt = (await resolveTxt(`_gurmepro.${d.domain}`).catch(() => [] as string[][])).map((x) => x.join('')); if (!txt.includes(d.verify_token)) throw new AppError('Doğrulama kaydı henüz görünmüyor. DNS değişiklikleri birkaç saat sürebilir.');
-  await c.tx((t) => t.q('update tenant_domains set verified_at=now() where id=$1', [d.id])); return done('Alan adı doğrulandı.');
-});
-export const domainRemove = panelAct('ayar', (c, fd) => c.tx(async (t) => { await t.q('delete from tenant_domains where id=$1', [f.id(fd, 'id')]); return done('Alan adı kaldırıldı.'); }));
 
 // ───────── Teslimat, şube, personel ─────────
 export const rulesSave = panelAct('teslimat', (c, fd) => c.tx(async (t) => { if (c.branchId) throw new AppError('Genel kuralları yalnızca işletme yöneticisi değiştirebilir.'); await t.q('update tenant_settings set lead_hours=$1,max_days=$2,change_hours=$3,cancel_hours=$4,cancel_terms=$5,weigh_tolerance=$6', [f.int(fd, 'lead', 'Hazırlık süresi', 0, 240), f.int(fd, 'days', 'İleri gün sayısı', 1, 90), f.int(fd, 'change', 'Değişiklik süresi', 0, 240), f.int(fd, 'cancel', 'İptal süresi', 0, 240), f.s(fd, 'terms', 500), f.int(fd, 'tol', 'Tartı payı', 0, 20)]); return done(); }));

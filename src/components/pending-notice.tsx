@@ -16,6 +16,8 @@ const TEXT: [string, string, string?][] = [
   ['/panel/masalar', 'İşletme başvurunuz incelenirken masalarınızı tanımlayabilir, rezervasyon ayarlarınızı yapabilir ve QR menülerinizi hazırlayabilirsiniz. Mağazanız onaylandığında müşterileriniz masalardan sipariş verebilir.', 'Restoranınız hazırlanıyor!'],
   ['/panel/mutfak', 'Mağazanız onaylanırken mutfak istasyonlarınızı ve hazırlık sürelerinizi ayarlayabilirsiniz. İlk siparişleriniz geldiğinde burada anında görünür.'],
   ['/panel/siparisler', 'Mağazanız müşterilere açıldığında siparişleriniz burada görünür. Bu sırada ürünlerinizi ve teslimat ayarlarınızı hazırlayabilirsiniz.'],
+  ['/panel/ayarlar', 'Başvurunuz incelenirken iletişim ve yasal bilgilerinizi tamamlayabilirsiniz. Bu bilgiler mağazanızı yayına almak için gereklidir; onay sonrası müşterileriniz bu bilgileri mağazanızda görür.'],
+  ['/panel/destek', 'Başvurunuz incelenirken de destek talebi açabilirsiniz. Başvurunuzla ilgili sorularınızı buradan iletebilir, yanıtları bu sayfadan takip edebilirsiniz.'],
   ['/panel/abonelik', 'Başvurunuz incelenirken paketinizi inceleyebilirsiniz. Başvuru onayı ile aboneliğiniz birbirinden bağımsızdır: ödeme yapmak mağazanızı kendiliğinden yayına açmaz.'],
 ];
 const DEFAULT = 'İşletme başvurunuz ekibimiz tarafından inceleniyor. Bu sırada ürünlerinizi ekleyebilir, fiyatlarınızı belirleyebilir ve mağazanızın görünümünü hazırlayabilirsiniz.';
