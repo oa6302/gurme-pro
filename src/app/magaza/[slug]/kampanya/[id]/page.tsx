@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { withTenant } from '@/server/db';
 import { branchOf, customer, store } from '@/server/web';
-import { dressProducts, getCampaign, phase, storeOffers } from '@/server/campaigns';
+import { dressProducts, getCampaign, phase, promoOn, storeOffers } from '@/server/campaigns';
 import { listProducts } from '@/server/catalog';
 import { shareData } from '@/server/social';
 import { ActionButton } from '@/components/client';
@@ -12,7 +12,7 @@ import { addBundle } from '../../actions';
 import { Grid } from '../../card';
 import { money } from '@/lib/domain';
 type P = { params: Promise<{ slug: string; id: string }> };
-const load = async (p: P['params']) => { const q = await p, s = await store(q.slug), br = await branchOf(s), me = await customer(s); return { s, ...(await withTenant(s.id, async (t) => { const c = await getCampaign(t, q.id), d = c && !c.coupon_only ? await shareData(t, s.id, { campaign: q.id }) : null; if (!c || !d) notFound(); const live = phase(c) === 'aktif', ids: string[] = c.products.map((x: any) => x.id), cat = c.categories.length ? (await t.q(`select p.id from products p left join categories k on k.id=p.category_id where p.status='active' and (p.category_id=any($1::uuid[]) or k.parent_id=any($1::uuid[]))`, [c.categories])).map((x) => x.id) : [], all = [...new Set([...ids, ...cat])]; return { c, d, live, ps: live ? await dressProducts(t, await listProducts(t, { branchId: br.id, limit: 60, ...(all.length ? { ids: all } : {}) }), { customerId: me?.id }) : [], off: live ? (await storeOffers(t, br.id, { customerId: me?.id })).find((o) => o.id === c.id) : undefined }; })) }; };
+const load = async (p: P['params']) => { const q = await p, s = await store(q.slug), br = await branchOf(s), me = await customer(s); return { s, ...(await withTenant(s.id, async (t) => { const c = await getCampaign(t, q.id), d = c && !c.coupon_only ? await shareData(t, s.id, { campaign: q.id }) : null; if (!c || !d) notFound(); const live = phase(c) === 'aktif' && (await promoOn(t)), ids: string[] = c.products.map((x: any) => x.id), cat = c.categories.length ? (await t.q(`select p.id from products p left join categories k on k.id=p.category_id where p.status='active' and (p.category_id=any($1::uuid[]) or k.parent_id=any($1::uuid[]))`, [c.categories])).map((x) => x.id) : [], all = [...new Set([...ids, ...cat])]; return { c, d, live, ps: live ? await dressProducts(t, await listProducts(t, { branchId: br.id, limit: 60, ...(all.length ? { ids: all } : {}) }), { customerId: me?.id }) : [], off: live ? (await storeOffers(t, br.id, { customerId: me?.id })).find((o) => o.id === c.id) : undefined }; })) }; };
 export async function generateMetadata({ params }: P): Promise<Metadata> { const { s, d, c } = await load(params), img = c.media_id ?? d.products.find((p) => p.image)?.image; return { title: d.title, description: `${d.text} ${d.dates}`.trim(), openGraph: { title: `${d.title}, ${s.name}`, description: d.text, images: img ? [`${s.origin}/medya/${s.id}/${img}?b=jpg`] : [`${s.origin}${s.base}/icon/512`] } }; }
 export default async function Page({ params }: P) {
   const { s, c, d, live, ps, off } = await load(params), url = `${s.origin}${s.base}/kampanya/${c.id}`;

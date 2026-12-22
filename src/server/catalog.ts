@@ -143,3 +143,12 @@ export async function deleteProduct(t: Tx, id: string) {
   if (!r) throw new AppError('Ürün bulunamadı.');
   await t.q('delete from cart_items where product_id=$1', [id]);
 }
+/** Ürün indirimi: her pakette açıktır. İndirimli fiyat normal fiyattan düşük olmalı; geçmiş siparişler kendi fiyatıyla kalır, fiyat geçmişine yazılır. */
+export async function setSale(t: Tx, tenantId: string, productId: string, sale: number | null) {
+  const p = isUuid(productId) ? await t.one('select id, name, price, sale_price, sale_started_at from products where id=$1 for update', [productId]) : null; if (!p) throw new AppError('Ürün bulunamadı.');
+  if (sale != null) { if (!Number.isInteger(sale) || sale <= 0) throw new AppError('İndirimli fiyatı yazın.'); if (sale >= p.price) throw new AppError(`İndirimli fiyat normal fiyattan (${(p.price / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} TL) düşük olmalı.`); }
+  if ((sale ?? null) === (p.sale_price ?? null)) return { changed: false, name: p.name as string, price: p.price as number };
+  await t.q(`update products set sale_price=$2, sale_started_at = case when $2::int is null then null when sale_price is null then now() else sale_started_at end where id=$1`, [productId, sale]);
+  await t.q('insert into price_history(tenant_id,product_id,price) values ($1,$2,$3)', [tenantId, productId, sale ?? p.price]);
+  return { changed: true, name: p.name as string, price: p.price as number };
+}

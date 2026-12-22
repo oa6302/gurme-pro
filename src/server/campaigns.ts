@@ -28,12 +28,16 @@ async function matches(t: Tx, c: any, phone: string | null): Promise<boolean> {
   return c.group_kind === 'yeni' ? s.all === 0 : c.group_kind === 'duzenli' ? s.n >= Math.max(1, c.param) : c.group_kind === 'uyuyan' ? s.all > 0 && s.n === 0 : s.spent >= c.param;
 }
 const phoneOf = async (t: Tx, w: Shopper) => w.phone ?? (w.customerId ? (await t.one('select phone from customers where id=$1', [w.customerId]))?.phone ?? null : null);
+/** Paket kampanya yönetimini içermiyorsa (ör. paket düşürüldü) kampanyalar silinmez ama mağazada uygulanmaz; ürünün kendi indirimli fiyatı her pakette geçerlidir. */
+export async function promoOn(t: Tx) { const id = (await t.one<{ id: string }>('select current_tenant() as id'))?.id; if (!id) return false; const { entitlements } = await import('./tenants'); return !!(await entitlements(t, id)).kampanya; }
 export async function liveRules(t: Tx, w: Shopper = {}, now = new Date(), lock = false): Promise<Rule[]> {
+  if (!(await promoOn(t))) return [];
   const rows = (await t.q(`${SEL} where c.status='aktif' and not c.coupon_only and c.starts_at <= $1 and (c.ends_at is null or c.ends_at > $1) order by c.id ${lock ? 'for update of c' : ''}`, [now])).filter((c) => open(c, now)); if (!rows.length) return [];
   const phone = await phoneOf(t, w), out: Rule[] = []; for (const c of rows) if (await matches(t, c, phone)) out.push(toRule(c)); return out;
 }
 async function couponRule(t: Tx, code: string, w: Shopper & { atPlacement?: string }, now: Date, lock: boolean): Promise<{ rule: Rule | null; error: string }> {
-  const c = await t.one(`${SEL} where k.code=$1 ${lock ? 'for update of c, k' : ''}`, [code]), no = (error: string) => ({ rule: null, error });
+  const no = (error: string) => ({ rule: null, error }); if (!(await promoOn(t))) return no('Bu kupon geçerli değil.');
+  const c = await t.one(`${SEL} where k.code=$1 ${lock ? 'for update of c, k' : ''}`, [code]);
   if (!c || !c.coupon_active || c.status === 'silindi' || c.status === 'duraklatildi') return no('Bu kupon geçerli değil.');
   if (new Date(c.starts_at) > now) return no('Bu kupon henüz başlamadı.'); if ((c.ends_at && new Date(c.ends_at) <= now) || c.status === 'bitti') return no('Bu kuponun süresi doldu.');
   if (c.max_uses != null && c.coupon_used >= c.max_uses) return no('Bu kuponun kullanım hakkı doldu.'); if (!open(c, now)) return no('Bu kupon şu saatte geçerli değil.');
