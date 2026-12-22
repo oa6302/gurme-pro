@@ -5,7 +5,7 @@ import { MOVES, OUT_REASONS } from '@/server/warehouse';
 import { ActionForm, Dialog } from '@/components/client';
 import { Badge, Card, Empty, Field, Input, Note, PageHead, Select } from '@/components/ui';
 import { qrCount, qrIn, qrOut, qrTransfer } from '../tedarik-actions';
-import { fmtDay, fmtQty, fmtTime, money, today } from '@/lib/domain';
+import { addDays, fmtDay, fmtQty, fmtTime, money, today } from '@/lib/domain';
 /** QR veya barkodla açılan depo içi kayıt. Hassas alanlar yetkiye göre gizlenir; her işlem sunucuda yeniden denetlenir. */
 export async function InternalView({ c, kind, id }: { c: Ctx; kind: string; id: string | null }) {
   const d: any = await c.tx((t) => internalInfo(t, kind, id, c.who, c.perms.has('maliyet'))), stok = c.perms.has('stok');
@@ -16,7 +16,7 @@ export async function InternalView({ c, kind, id }: { c: Ctx; kind: string; id: 
   const p = d.product, whs = d.warehouses as any[], W = whs.map((w) => [w.id, w.name] as [string, string]), U = p.unit === 'gram' ? 'g' : p.unit === 'ml' ? 'ml' : fmtQty(1, p.unit, p.unit_label).replace(/^1\s*/, '');
   const total = d.stock.reduce((a: number, s: any) => a + s.on_hand, 0), soon = d.lots.find((l: any) => l.expires_on), F = (children: React.ReactNode) => <div className="grid sm:grid-cols-2 gap-4">{children}</div>, WH = <Field label="Depo"><Select name="warehouse" options={W} /></Field>, Q = <Field label={`Miktar (${U})`}><Input name="qty" inputMode="decimal" required /></Field>;
   return <><PageHead title={p.name} sub={d.batch ? `Parti ${d.batch.lot || 'numarasız'}${d.batch.supplier ? `, ${d.batch.supplier}` : ''}` : 'Ürün'}><Link className="btn btn-2" href="/panel/qr#tara">Başka kod okut</Link></PageHead>
-    {soon && soon.expires_on < today() && <div className="mb-4"><Note tone="red">Son kullanma tarihi geçmiş parti var ({fmtDay(soon.expires_on, { day: 'numeric', month: 'long' })}). Satışa sunulmaz; fire olarak çıkarın.</Note></div>}
+    {soon && soon.expires_on < today() ? <div className="mb-4"><Note tone="red">Son kullanma tarihi geçmiş parti var ({fmtDay(soon.expires_on, { day: 'numeric', month: 'long' })}). Satışa sunulmaz; fire olarak çıkarın.</Note></div> : soon && soon.expires_on <= addDays(today(), 7) ? <div className="mb-4"><Note tone="amber">Son kullanma tarihi yaklaşıyor: {fmtDay(soon.expires_on, { day: 'numeric', month: 'long' })}. Önce bu partiyi kullanın.</Note></div> : null}
     <div className="grid xl:grid-cols-[2fr_3fr] gap-6 items-start">
       <Card>{p.photo && <img src={`/medya/${c.tenantId}/${p.photo}`} alt="" className="w-full max-h-56 object-cover rounded-md mb-3" />}<dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5"><dt className="text-mute">Ürün kodu</dt><dd>{p.slug}</dd><dt className="text-mute">Barkod</dt><dd>{[p.barcode, p.codes].filter(Boolean).join(', ') || '–'}</dd><dt className="text-mute">Depodaki miktar</dt><dd><b>{fmtQty(total, p.unit, p.unit_label)}</b></dd><dt className="text-mute">Son 30 günde satılan</dt><dd>{fmtQty(d.sold30, p.unit, p.unit_label)}</dd><dt className="text-mute">Satış fiyatı</dt><dd>{money(p.price)}</dd><dt className="text-mute">Alış fiyatı</dt><dd>{p.cost != null ? money(p.cost) : c.perms.has('maliyet') ? 'Girilmemiş' : 'Yetkiniz yok'}</dd><dt className="text-mute">Tedarikçi</dt><dd>{d.suppliers.map((s: any) => s.name).join(', ') || '–'}</dd></dl></Card>
       <div className="space-y-6">

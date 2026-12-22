@@ -1,0 +1,18 @@
+// QR sihirbazı uçtan uca, telefonda: ürün kodu adım adım oluşturulur, görsel indirilir, tasarım değişir; arama; raf eklenir ve etiket boyutu seçilir; sayfa taşmaz.
+import { expect, test } from '@playwright/test';
+const PW = 'GurmeDeneme2026', TEL = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
+test('QR sihirbazı, arama, raf etiketi', async ({ browser }) => {
+  const p = await (await browser.newContext(TEL)).newPage(); await p.goto('/giris'); await p.fill('[name=email]', 'a@deneme.local'); await p.fill('[name=password]', PW); await p.getByRole('button', { name: 'Giriş yap' }).click(); await p.waitForURL(/\/panel/);
+  await p.goto('/panel/qr'); await expect(p.getByRole('heading', { name: 'QR Kodlarım ve Etiketlerim' })).toBeVisible(); for (const h of ['Müşterilerim için QR kodlar', 'Depo ve stok etiketlerim']) await expect(p.getByRole('heading', { name: h })).toBeVisible();
+  await p.locator('#musteri li', { hasText: 'Ürün QR kodu' }).getByRole('link', { name: 'Kod oluştur' }).click(); await expect(p.getByText('2. Hangi kayıt?')).toHaveAttribute('aria-current', 'step');
+  await p.locator('[name=target]').selectOption({ index: 1 }); await p.getByRole('button', { name: 'QR kodu oluştur' }).click(); await p.waitForURL(/panel\/qr\/kod\//); await expect(p.getByRole('heading', { name: 'QR kodunuz hazır!' })).toBeVisible();
+  const src = (await p.getByRole('img', { name: /QR kodu$/ }).getAttribute('src'))!; const img = await p.request.get(src); expect(img.status()).toBe(200); expect(img.headers()['content-type']).toBe('image/png');
+  const svg = await p.request.get(src.replace('goster=1', 'b=svg')); expect(svg.headers()['content-type']).toBe('image/svg+xml'); expect((await svg.text()).startsWith('<svg')).toBe(true);
+  await p.getByRole('link', { name: 'Sade siyah-beyaz' }).click(); await expect(p.getByRole('link', { name: 'Sade siyah-beyaz' })).toHaveAttribute('aria-current', 'page'); await expect(p.getByText(/Okutan kişi şuraya gider: /)).toContainText('/urun/');
+  expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(392);
+  await p.goto('/panel/qr?ara=peynir'); await expect(p.locator('#bul li').first()).toBeVisible(); await p.goto('/panel/qr?ara=yokboyleurun'); await expect(p.getByText('ile eşleşen kayıt bulunamadı')).toBeVisible();
+  const code = `R${Date.now() % 100000}`; await p.goto('/panel/qr#depo'); await p.locator('#depo li', { hasText: 'Raf etiketi' }).getByRole('button', { name: 'Raf ekle' }).click(); const d = p.locator('dialog[open]'); await d.locator('[name=code]').fill(code); await d.locator('[name=name]').fill('Soğuk hava rafı'); await d.getByRole('button', { name: 'Rafı ekle ve etiketini hazırla' }).click(); await p.waitForURL(/qr\/etiket/);
+  await expect(p.getByText('Soğuk hava rafı').first()).toBeVisible(); await expect(p.getByText(/Önizleme: 1 etiket/)).toBeVisible(); await p.getByRole('link', { name: 'Etiket yazıcısı 50×30 mm' }).click(); await expect(p.getByRole('link', { name: 'Etiket yazıcısı 50×30 mm' })).toHaveAttribute('aria-current', 'page'); await expect(p.getByText('Soğuk hava rafı').first()).toBeVisible();
+  const anon = await (await browser.newContext()).newPage(); expect((await anon.request.get(src)).status()).toBe(401);
+  const other = await (await browser.newContext()).newPage(); await other.goto('/giris'); await other.fill('[name=email]', 'b@deneme.local'); await other.fill('[name=password]', PW); await other.getByRole('button', { name: 'Giriş yap' }).click(); await other.waitForURL(/\/panel/); expect((await other.request.get(src)).status()).toBe(404);
+});

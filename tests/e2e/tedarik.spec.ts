@@ -56,7 +56,7 @@ test('ödeme planı üç taksit; kısmi ödeme; takvim ve cari hesap güncelleni
 });
 
 test('QR: depo etiketi hazırlanır, okutunca ürün açılır, oturumsuz kişi veri göremez; müşteri kodu mağazaya gider', async ({ browser }) => {
-  const p = own; await p.goto('/panel/qr'); await p.getByRole('button', { name: 'Ürün (depo) etiketi hazırla' }).click(); await dlg(p).getByLabel('Ezine tipi beyaz peynir').check(); await dlg(p).getByRole('button', { name: 'Etiketleri hazırla' }).click(); await p.waitForURL(/qr\/etiket/);
+  const p = own; await p.goto('/panel/qr'); await p.getByRole('button', { name: 'Ürün etiketi hazırla' }).click(); await dlg(p).getByLabel('Ezine tipi beyaz peynir').check(); await dlg(p).getByRole('button', { name: 'Etiketleri hazırla ve önizle' }).click(); await p.waitForURL(/qr\/etiket/);
   await expect(p.getByText('Ezine tipi beyaz peynir')).toBeVisible(); expect(await p.locator('li [role=img]').first().innerHTML()).toContain('<svg'); const tok = (await p.locator('[data-kod]').first().getAttribute('data-kod'))!; expect(tok).toMatch(/^[A-Za-z0-9_-]{24}$/);
   const anon = await (await browser.newContext()).newPage(), r = await anon.request.get(`/q/${tok}`, { maxRedirects: 0 }); expect(r.status()).toBe(302); expect(r.headers().location).toContain(`/panel/qr/k/${tok}`);
   await anon.goto(`/q/${tok}`); await expect(anon).toHaveURL(/\/giris/); expect(await anon.content()).not.toContain('Ezine tipi beyaz peynir');
@@ -65,7 +65,7 @@ test('QR: depo etiketi hazırlanır, okutunca ürün açılır, oturumsuz kişi 
   await p.getByRole('button', { name: 'Sayım' }).click(); await dlg(p).locator('[name=qty]').fill('47,5'); await dlg(p).getByRole('button', { name: 'Sayımı kaydet' }).click(); await said(p, 'Sayım kaydedildi');
   await p.goto('/panel/qr'); await p.locator('#tara input').fill(tok); await p.locator('#tara').getByRole('button', { name: 'Bul' }).click(); await p.waitForURL(/panel\/qr\/k\//);
   await p.goto('/panel/qr'); await p.locator('#tara input').fill('8690000000000'); await p.locator('#tara').getByRole('button', { name: 'Bul' }).click(); await expect(p.locator('[role=status]').filter({ hasText: /bulunamadı/ }).first()).toBeVisible();
-  await p.getByRole('button', { name: 'Mağaza kodu' }).click(); await said(p, 'Kod hazır'); const pub = (await p.locator('li [data-kod]').first().getAttribute('data-kod'))!;
+  const card = p.locator('#musteri li', { hasText: 'Mağaza QR kodu' }); if (await card.getByRole('button', { name: 'Kodu oluştur' }).count()) await card.getByRole('button', { name: 'Kodu oluştur' }).click(); else await card.getByRole('link', { name: 'Kodu göster' }).click(); await p.waitForURL(/panel\/qr\/kod\//); await expect(p.getByRole('heading', { name: 'QR kodunuz hazır!' })).toBeVisible(); const pub = p.url().split('/').pop()!.split('?')[0];
   const x = await anon.request.get(`/q/${pub}`, { maxRedirects: 0 }); expect(x.status()).toBe(302); expect(x.headers().location).toContain('/magaza/gurme-a');
   const other = await login(browser, 'b@deneme.local'); await other.goto(`/panel/qr/k/${tok}`); await expect(other.getByText(/ait değil/).first()).toBeVisible(); await expect(other.getByText('Ezine tipi beyaz peynir')).toHaveCount(0);
 });
