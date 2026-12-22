@@ -67,3 +67,15 @@ export function ImageInput({ name, current, label = 'Fotoğraf seç', multiple }
   return <div><label className="btn btn-2 cursor-pointer">{label}<input type="file" name={name} accept="image/*" multiple={multiple} className="sr-only" onChange={(e) => set(Array.from(e.target.files ?? []).map((f) => URL.createObjectURL(f)))} /></label>
     <div className="flex gap-2 mt-2 flex-wrap">{(urls.length ? urls : current ? [current] : []).map((u) => <img key={u} src={u} alt="Seçilen görsel" className="h-24 rounded-md object-contain bg-ground" />)}</div></div>;
 }
+/** İçindeki form değişip kaydedilmeden sayfadan çıkılırsa uyarır (yenileme, kapatma ve panel içi bağlantılar). */
+export function DirtyGuard({ children, message = 'Kaydedilmemiş değişiklikleriniz var. Sayfadan çıkılsın mı?' }: { children: ReactNode; message?: string }) {
+  const dirty = useRef(false), box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = box.current; if (!el) return; const mark = () => { dirty.current = true; el.dataset.dirty = '1'; }, clear = () => { dirty.current = false; delete el.dataset.dirty; };
+    const unload = (e: BeforeUnloadEvent) => { if (dirty.current) { e.preventDefault(); e.returnValue = ''; } };
+    const click = (e: MouseEvent) => { const a = (e.target as HTMLElement).closest?.('a[href]') as HTMLAnchorElement | null; if (!a || !dirty.current || el.contains(a) || a.target === '_blank' || a.getAttribute('href')?.startsWith('#')) return; if (!window.confirm(message)) { e.preventDefault(); e.stopPropagation(); } else clear(); };
+    el.addEventListener('input', mark); el.addEventListener('change', mark); el.addEventListener('submit', clear); window.addEventListener('beforeunload', unload); document.addEventListener('click', click, true);
+    return () => { el.removeEventListener('input', mark); el.removeEventListener('change', mark); el.removeEventListener('submit', clear); window.removeEventListener('beforeunload', unload); document.removeEventListener('click', click, true); };
+  }, [message]);
+  return <div ref={box}>{children}</div>;
+}
