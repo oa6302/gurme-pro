@@ -77,6 +77,7 @@ export async function runDaily(now = new Date()) {
   await eachTenant(async (t, ten, p) => {
     await scanAlerts(t, ten.id, now);
     await scanPayments(t, ten.id, now);
+    { const { planRecurring, remindDues } = await import('./finance'); await planRecurring(t, ten.id, now); await remindDues(t, ten.id, now); }
     await storedReport(t, ten.id, 'gunluk', addDays(day, -1));
     const end = addDays(day, -weekday(day)), w = await storedReport(t, ten.id, 'haftalik', end);
     if (w.created) reports++;

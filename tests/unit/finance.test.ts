@@ -14,10 +14,10 @@ describe('Finans', () => {
     expect((await T(S, (t) => cash(t, null))).expected).toBeNull(); await T(S, (t) => countCash(t, S.id, null, 100000, '', 'x'));
     for (const st of ['onaylandi', 'hazirlaniyor', 'yolda', 'tamamlandi']) await T(S, (t) => setStatus(t, S.id, o.orderId, st, me));
     if (!(await T(S, (t) => t.one(`select 1 from orders where id=$1 and pay_status='odendi'`, [o.orderId])))) await T(S, (t) => markPaid(t, S.id, o.orderId, me));
-    const id = await T(S, (t) => addEntry(t, S.id, { kind: 'gider', category: 'Yakıt ve ulaşım', amount: 5000, method: 'nakit', day: d, note: '' }, 'x'));
+    const id = await T(S, (t) => addEntry(t, S.id, { kind: 'gider', category: 'Yakıt', amount: 5000, method: 'nakit', day: d, note: '' }, 'x'));
     expect((await T(S, (t) => cash(t, null))).expected).toBe(100000 + total - 5000); let s = await T(S, (t) => summary(t, d, d, null)); expect([s.sales, s.out, s.net]).toEqual([total, 5000, total - 5000]);
     expect((await T(S, (t) => profitSummary(t, d, d))).expenses).toBe(5000);
-    expect(await T(S, (t) => countCash(t, S.id, null, 100000 + total - 6000, '', 'x'))).toBe(-1000); // 10 TL eksik çıktı
+    expect(await T(S, (t) => countCash(t, S.id, null, 100000 + total - 6000, 'bozuk para eksik', 'x'))).toBe(-1000); // 10 TL eksik çıktı
     await T(S, (t) => voidEntry(t, id, 'yanlış tutar', 'x')); s = await T(S, (t) => summary(t, d, d, null)); expect(s.out).toBe(0); await expect(T(S, (t) => voidEntry(t, id, 'yeniden', 'x'))).rejects.toThrow('zaten'); expect(await T(S, (t) => t.q('select 1 from finance_entries'))).toHaveLength(1);
     await expect(T(S, (t) => t.q('delete from finance_entries'))).rejects.toThrow(/permission/); await expect(T(S, (t) => t.q('update finance_entries set amount=1'))).rejects.toThrow(/permission/); expect(await T(B, (t) => t.q('select 1 from finance_entries'))).toHaveLength(0);
     const sup = (await T(S, (t) => t.one(`insert into suppliers(tenant_id,name) values ($1,'Mandıra') returning id`, [S.id])))!.id; await T(S, (t) => receiveGoods(t, S.id, me, { warehouseId: S.wh, supplierId: sup, lines: [{ productId: p, qty: 10, unitCost: 25000 }] })); await T(S, (t) => receiveGoods(t, S.id, me, { warehouseId: S.wh, supplierId: sup, lines: [{ productId: p, qty: 1, unitCost: null }] }));

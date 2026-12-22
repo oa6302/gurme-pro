@@ -279,7 +279,7 @@ export function evenPlan(total: number, n: number, first: string, everyDays: num
 export const planHistory = (t: Tx, invoiceId: string) => t.q(`select p.*, coalesce((select json_agg(json_build_object('id',i.id,'seq',i.seq,'due_on',i.due_on,'amount',i.amount,'paid',i.paid,'cancelled',i.cancelled,'remind_on',i.remind_on) order by i.seq) from invoice_payment_installments i where i.plan_id=p.id),'[]') as rows from invoice_payment_plans p where p.invoice_id=$1 order by p.version desc`, [invoiceId]);
 
 // ───────── Ödeme ─────────
-export interface PaymentInput { supplierId: string; amount: number; method: string; methodNote?: string; day: string; note?: string; idem: string; installmentIds?: string[]; invoiceId?: string | null; mediaId?: string | null; branchId?: string | null }
+export interface PaymentInput { supplierId: string; amount: number; method: string; methodNote?: string; day: string; note?: string; idem: string; installmentIds?: string[]; invoiceId?: string | null; mediaId?: string | null; branchId?: string | null; accountId?: string | null }
 /** Gerçekleşmiş ödeme. İleri tarih kabul edilmez; aynı form iki kez gönderilirse ikinci kayıt oluşmaz. Önce seçilen taksitlere, kalanı vadesi en eski taksite dağıtılır; artan tutar avans olarak kalır. */
 export async function recordPayment(t: Tx, tenantId: string, w: Who, i: PaymentInput) {
   const s = isUuid(i.supplierId) ? await t.one('select id, name from suppliers where id=$1', [i.supplierId]) : null; if (!s) throw new AppError('Tedarikçiyi seçin.');
@@ -287,7 +287,7 @@ export async function recordPayment(t: Tx, tenantId: string, w: Who, i: PaymentI
   if (!/^\d{4}-\d{2}-\d{2}$/.test(i.day) || i.day > today()) throw new AppError('Ödeme tarihi bugünden ileri olamaz. Yapılmamış ödeme kaydedilmez; planlanan ödemeler ödeme planında durur.');
   if (!/^[A-Za-z0-9_-]{12,80}$/.test(i.idem)) throw new AppError('Sayfayı yenileyip yeniden deneyin.');
   if (await t.one('select 1 from supplier_payments where idem=$1', [i.idem])) throw new AppError('Bu ödeme zaten kaydedildi. Aynı ödeme iki kez girilmez.');
-  const amount = Math.round(i.amount), fe = await addEntry(t, tenantId, { kind: 'tedarikci', category: 'Tedarikçi ödemesi', amount, method: i.method, day: i.day, note: [i.methodNote, i.note].filter(Boolean).join(' – ').slice(0, 300), supplierId: s.id, branchId: i.branchId ?? null, mediaId: i.mediaId ?? null }, w.name);
+  const amount = Math.round(i.amount), fe = await addEntry(t, tenantId, { kind: 'tedarikci', category: 'Tedarikçi ödemesi', amount, method: i.method, day: i.day, note: [i.methodNote, i.note].filter(Boolean).join(' – ').slice(0, 300), supplierId: s.id, branchId: i.branchId ?? null, mediaId: i.mediaId ?? null, accountId: i.accountId ?? null }, w.name);
   let pay: { id: string; no: number };
   try { await t.q('savepoint odeme'); pay = (await t.one('insert into supplier_payments(tenant_id,no,supplier_id,amount,method,method_note,day,note,media_id,finance_entry_id,idem,actor) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) returning id, no', [tenantId, await W.nextNo(t, tenantId, 'supplier_payments'), s.id, amount, i.method, (i.methodNote ?? '').slice(0, 120), i.day, (i.note ?? '').slice(0, 300), i.mediaId ?? null, fe, i.idem, w.name]))! as any; await t.q('release savepoint odeme'); }
   catch (x: any) { await t.q('rollback to savepoint odeme'); if (x?.code === '23505') throw new AppError('Bu ödeme zaten kaydedildi. Aynı ödeme iki kez girilmez.'); throw x; }
