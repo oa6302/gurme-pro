@@ -14,6 +14,8 @@ test('başlangıç paketi: ürün indirimi açık, gelişmiş kampanyalar kilitl
   await expect(p.getByRole('link', { name: 'Kampanya oluştur' })).toHaveCount(0); await p.goto('/panel/kampanyalar/yeni'); await expect(p.getByText('Profesyonel paketle daha fazla kampanya oluşturun.')).toBeVisible();
   await p.goto('/panel/kampanyalar'); await p.locator('#indirim li', { hasText: 'Tavuk dürüm' }).getByRole('button', { name: 'Kaldır' }).click(); await said(p, 'indirim kaldırıldı');
   const w = await p.evaluate(() => document.documentElement.scrollWidth); expect(w).toBeLessThanOrEqual(392);
+  // Hiç siparişi olmayan işletmede istatistik ekranı boş grafik yerine açıklama gösterir.
+  await p.goto('/panel/istatistik'); await expect(p.getByRole('heading', { name: 'İşletmemin Satışları ve Performansı' })).toBeVisible(); await expect(p.getByText('Henüz siparişiniz bulunmuyor.')).toBeVisible(); await expect(p.getByText('Bugünkü satışım')).toHaveCount(0);
 });
 test('profesyonel paket: kampanya kartları açık, aktif kampanya durdurulur ve yeniden başlatılır, paylaşım seçenekleri var', async ({ browser }) => {
   const p = await (await browser.newContext(TEL)).newPage(); p.on('dialog', (d) => d.accept()); await p.goto('/giris'); await p.fill('[name=email]', 'a@deneme.local'); await p.fill('[name=password]', PW); await p.getByRole('button', { name: 'Giriş yap' }).click(); await p.waitForURL(/\/panel/);

@@ -1,0 +1,14 @@
+// İstatistik ekranı (boş durum kampanya.spec'teki yeni işletmede denenir; kayıt sayısı saatlik sınırın altında kalsın): satış olan işletmede kartlar, karşılaştırma cümleleri, dönem seçimi, ürün sıralamaları ve rapor dışa aktarımları; telefonda taşmaz.
+import { expect, test } from '@playwright/test';
+const PW = 'GurmeDeneme2026', TEL = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
+test('satış olan işletme: kartlar, karşılaştırma, dönemler, ürün sıralamaları, rapor', async ({ browser }) => {
+  const p = await (await browser.newContext(TEL)).newPage(); await p.goto('/giris'); await p.fill('[name=email]', 'a@deneme.local'); await p.fill('[name=password]', PW); await p.getByRole('button', { name: 'Giriş yap' }).click(); await p.waitForURL(/\/panel/);
+  await p.goto('/panel/istatistik'); for (const l of ['Bugünkü satışım', 'Bugünkü siparişlerim', 'Bu ayki satışım', 'Ortalama siparişim', 'En çok tercih edilen ürün', 'En fazla satış getiren ürün', 'İptal ve iade', 'Müşterilerim', 'Tahsil edilen para']) await expect(p.locator('main .grid').first().getByText(l, { exact: true })).toBeVisible();
+  await expect(p.getByRole('heading', { name: 'Satışlarım geçen döneme göre nasıl?' })).toBeVisible(); await expect(p.getByRole('heading', { name: 'İşletmeniz için öneriler' })).toBeVisible();
+  for (const k of ['Dün', 'Son 7 gün', 'Geçen ay', 'Bu yıl']) { await p.getByRole('link', { name: k, exact: true }).click(); await expect(p.getByRole('link', { name: k, exact: true })).toHaveAttribute('aria-current', 'page'); await expect(p.getByText('İncelenen dönem:')).toBeVisible(); }
+  await p.goto('/panel/istatistik/urunler?d=30'); await expect(p.getByRole('heading', { name: 'Ürünlerim ve kategorilerim' })).toBeVisible(); const so = p.locator('[name=sirala]'); for (const v of ['karaz', 'cokaz', 'azmarj']) await expect(so.locator(`option[value=${v}]`)).toHaveCount(1);
+  await so.selectOption('karaz'); await expect(p).toHaveURL(/sirala=karaz/); await expect(p.getByRole('heading', { name: 'En düşük brüt kâr' })).toBeVisible();
+  await p.goto('/panel/istatistik/rapor?tur=haftalik'); await expect(p.getByRole('link', { name: 'CSV indir' })).toHaveAttribute('href', /b=csv/); await expect(p.getByRole('button', { name: 'PDF olarak kaydet' })).toBeVisible(); await expect(p.getByRole('heading', { name: 'Gelecek hafta için öneriler' })).toBeVisible();
+  const r = await p.request.get((await p.getByRole('link', { name: 'CSV indir' }).getAttribute('href'))!); expect(r.status()).toBe(200); expect(r.headers()['content-type']).toContain('text/csv');
+  for (const u of ['/panel/istatistik', '/panel/istatistik/urunler', '/panel/istatistik/rapor']) { await p.goto(u); expect(await p.evaluate(() => document.documentElement.scrollWidth), u).toBeLessThanOrEqual(392); }
+});

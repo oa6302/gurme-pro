@@ -6,10 +6,10 @@ import { Badge, Card, Empty, Note, PageHead, Stat } from '@/components/ui';
 import { TimeChart } from '@/components/charts';
 import { StatTabs } from '../nav';
 import { addDays, fmtDay, fmtQty, money, today } from '@/lib/domain';
-export const metadata = { title: 'Satış tahmini' };
+export const metadata = { title: 'Gelecek satış beklentisi' };
 const M = (n: number) => money(Math.round(n / 10000) * 10000).replace(/,\d\d$/, '');
 export default async function Page() {
-  const c = await panel('rapor'), f = { branchId: c.branchId }, H = <><PageHead title="Satış tahmini" /><StatTabs c={c} active="/tahmin" /></>;
+  const c = await panel('rapor'), f = { branchId: c.branchId }, H = <><PageHead title="Gelecek satış beklentisi" sub="Tahmindir, kesin değildir. Geçmiş satışlarınıza göre hesaplanır; yeterli geçmiş yoksa tahmin üretilmez." /><StatTabs c={c} active="/tahmin" /></>;
   if (!c.ent.gelismis_rapor) return <>{H}<div className="panel"><Empty title="Satış tahmini Profesyonel pakette"><Link className="btn" href="/panel/abonelik">Paketleri incele</Link></Empty></div></>;
   const { x, dm, ac, sp } = await c.tx(async (t) => { await refresh(t, c.tenantId); return { x: await forecastFrom(t, f), dm: await productDemand(t, c.branchId), ac: await accuracy(t), sp: await specialDays(t, c.branchId) }; }), good = dm.filter((d) => d.ok).sort((a, b) => (a.daysLeft ?? 999) - (b.daysLeft ?? 999)), mape = ac.filter((a) => a.actual > 0).map((a) => Math.abs(a.qty - a.actual) / a.actual), inR = ac.filter((a) => a.actual >= a.low && a.actual <= a.high).length;
   const Q = (n: number, d: { unit: any; unitLabel?: string; unit_label?: string } | any) => fmtQty(Math.round(n * 10) / 10, d.unit, d.unitLabel ?? d.unit_label ?? '');

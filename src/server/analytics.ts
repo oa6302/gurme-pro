@@ -84,7 +84,7 @@ export interface ProductStat {
   qty: number; orders: number; revenue: number; prevQty: number; prevRevenue: number; pct: number | null; cost: number | null; profit: number | null; margin: number | null; coverage: number; unitCost: number | null;
   stock: number | null; low: number; last: string | null; age: number;
 }
-export type ProductSort = 'miktar' | 'az' | 'ciro' | 'kar' | 'dusen' | 'durgun';
+export type ProductSort = 'miktar' | 'az' | 'ciro' | 'kar' | 'karaz' | 'dusen' | 'durgun' | 'cokaz' | 'azmarj';
 export async function productStats(t: Tx, from: string, to: string, f: Filter = {}): Promise<ProductStat[]> {
   const len = daysBetween(from, to) + 1, pf = addDays(from, -len), pt = addDays(from, -1);
   const r = await t.q(`with c as (select product_id, sum(qty)::float8 q, sum(orders)::int o, sum(revenue)::float8 r, sum(cost)::float8 k, sum(costed_revenue)::float8 cr from sales_product_hourly where day between $1 and $2 and ${B(5)} group by 1),
@@ -110,6 +110,10 @@ export function sortProducts(list: ProductStat[], s: ProductSort): ProductStat[]
   const u = (a: ProductStat, b: ProductStat) => UORD.indexOf(a.unit) - UORD.indexOf(b.unit);
   if (s === 'ciro') return by((a, b) => b.revenue - a.revenue);
   if (s === 'kar') return by((a, b) => (b.profit ?? -Infinity) - (a.profit ?? -Infinity) || 0).filter((p) => p.profit != null);
+  if (s === 'karaz') return by((a, b) => (a.profit ?? Infinity) - (b.profit ?? Infinity) || 0).filter((p) => p.profit != null);
+  // Çok satan ama az kazandıran / az satan ama yüksek marjlı: maliyeti tam olan ürünlerde, sipariş sayısı ve marj ortancasına göre.
+  if (s === 'cokaz' || s === 'azmarj') { const m = list.filter((p) => p.margin != null && p.orders > 0), med = (xs: number[]) => { const v = [...xs].sort((a, b) => a - b); return v.length ? v[Math.floor(v.length / 2)] : 0; }, mo = med(m.map((p) => p.orders)), mm = med(m.map((p) => p.margin!));
+    return s === 'cokaz' ? m.filter((p) => p.orders >= mo && p.margin! < mm).sort((a, b) => b.orders - a.orders || a.margin! - b.margin!) : m.filter((p) => p.orders < mo && p.margin! >= mm).sort((a, b) => b.margin! - a.margin! || a.orders - b.orders); }
   if (s === 'dusen') return by((a, b) => a.pct! - b.pct!).filter((p) => p.pct != null && p.pct < 0);
   if (s === 'durgun') return by((a, b) => (a.last ?? '').localeCompare(b.last ?? '')).filter((p) => p.status === 'active' && p.qty === 0);
   if (s === 'az') return by((a, b) => u(a, b) || a.qty - b.qty).filter((p) => p.status === 'active');
@@ -262,7 +266,9 @@ export async function buildReport(t: Tx, kind: 'gunluk' | 'haftalik', end: strin
   if (peak?.orders) events.push(`En yoğun saat ${peak.label}.00, ${peak.orders} sipariş.`);
   if (cur.cancelled) events.push(`${cur.cancelled} sipariş iptal edildi, tutarı ${money(cur.cancelled_total)}.`);
   if (cur.returned) events.push(`${cur.returned} sipariş iade edildi, tutarı ${money(cur.returned_total)}.`);
-  return { kind, from, to: end, prevFrom, prevTo, cur, prev, pct: p, events, top: sortProducts(ps, 'ciro').filter((x) => x.revenue > 0).slice(0, 5).map(row), categories: cats.slice(0, 5).map((c) => ({ name: c.name, revenue: Math.round(c.revenue), pct: c.pct })),
+  const customers = (await t.one(`select count(distinct contact_phone)::int n from orders where status not in ('iptal','iade') and contact_phone<>'' and ist_day(created_at) between $1 and $2 and ${B(3)}`, [from, end, f.branchId ?? null]))!.n;
+  const best = kind === 'haftalik' ? (await dailySeries(t, from, end, f)).filter((x) => x.revenue > 0).sort((a, b) => b.revenue - a.revenue)[0] : undefined;
+  return { kind, from, to: end, prevFrom, prevTo, cur, prev, pct: p, events, customers, bestDay: best ? { day: best.key, revenue: Math.round(best.revenue) } : null, top: sortProducts(ps, 'ciro').filter((x) => x.revenue > 0).slice(0, 5).map(row), categories: cats.slice(0, 5).map((c) => ({ name: c.name, revenue: Math.round(c.revenue), pct: c.pct })),
     falling: kind === 'haftalik' ? sortProducts(ps, 'dusen').filter((x) => x.prevQty > 0).slice(0, 5).map(row) : [], stock: stock.filter((s) => s.state !== 'yeterli' || s.fast).slice(0, 10).map((s) => ({ id: s.id, name: s.name, stock: fmtQty(s.stock!, s.unit, s.unit_label), state: s.state, days: s.daysLeft })), tips: kind === 'haftalik' ? await tips(t, f, now) : [] };
 }
 export type Report = Awaited<ReturnType<typeof buildReport>>;
